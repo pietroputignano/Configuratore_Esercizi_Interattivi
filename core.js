@@ -808,11 +808,33 @@ function setPhraseRowAudioText(key, value) {
     data.rowAudioText = data.rowAudioText || {};
     data.rowAudioText[key] = value;
 }
+// A saved choice takes precedence over the presence of a recording. Older
+// projects keep their previous behavior: uploaded audio first, otherwise TTS.
+function phraseRowAudioMode(data, key) {
+    const saved = data.rowAudioMode?.[key];
+    return saved === 'file' || saved === 'tts' ? saved : (phraseAsset(key, true) ? 'file' : 'tts');
+}
+function refreshPhraseAudioBuilder(key) {
+    const wrap = document.getElementById('phrase-items-container');
+    const scroll = wrap?.scrollTop || 0;
+    renderPhraseRebusBuilder();
+    if (wrap) wrap.scrollTop = scroll;
+    if (key) Array.from(wrap?.querySelectorAll('[data-phrase-source]') || [])
+        .find(el => el.dataset.phraseSource === key)?.focus({preventScroll:true});
+}
+function setPhraseRowAudioMode(key, mode) {
+    const data = phraseLevelData();
+    if (!['tts','file'].includes(mode) || !phraseMultiRows(data, phraseBuilderLevel).some(row => row.key === key)) return;
+    phraseStopMultiPlayback();
+    (data.rowAudioMode ||= {})[key] = mode;
+    refreshPhraseAudioBuilder(key);
+}
 function removePhraseRowAudio(key) {
     phraseStopMultiPlayback();
     delete dbAud[key];
-    renderPhraseRebusBuilder();
-    if (curLvl === phraseBuilderLevel && getCurrentType() === 'phrase_rebus') startGame();
+    const data = phraseLevelData();
+    (data.rowAudioMode ||= {})[key] = 'tts';
+    refreshPhraseAudioBuilder(key);
 }
 
 function phraseGetPlaybackData() {
@@ -889,7 +911,15 @@ function playPhraseRowAudio(key, builder = false) {
     const level = builder ? phraseBuilderLevel : curLvl;
     const data = builder ? phraseLevelData(level) : getPhraseLevelData(level);
     const row = phraseMultiRows(data, level).find(r => r.key === key);
-    if (row) playPhraseAudioSelection(key, phraseAsset(key, true), phraseRowText(data, row));
+    if (!row) return;
+    const mode = phraseRowAudioMode(data, key);
+    const src = mode === 'file' ? phraseAsset(key, true) : null;
+    if (mode === 'file' && !src) {
+        phraseStopMultiPlayback();
+        alert(builder ? 'Carica un file audio per questo item oppure scegli il sintetizzatore.' : 'Audio indisponible pour cet item.');
+        return;
+    }
+    playPhraseAudioSelection(key, src, phraseRowText(data, row));
 }
 function pausePhraseMultiAudio() {
     const p = phraseMultiPlayback;
@@ -915,7 +945,33 @@ function refreshPhraseRowAudioTexts() {
 }
 function renderPhraseRowAudioFields(data) {
     const rows = phraseMultiRows(data, phraseBuilderLevel);
-    return `<div class="bg-white border border-yellow-200 rounded-xl p-4"><h4 class="font-black text-yellow-900">Audio per item</h4><p class="text-xs text-gray-500 mb-3">Una riga = un item; se il testo è numerato (1., 2., …), le righe successive appartengono allo stesso numero fino al prossimo item. Il sintetizzatore legge il testo con le risposte corrette. Puoi personalizzare il testo letto o caricare una registrazione per ogni item. Dopo aver modificato l'ordine degli item, verifica gli audio associati.</p>${rows.map(row=>`<div class="border rounded p-2 mb-2"><b class="text-xs">Blocco ${row.blockIndex+1} · Item ${phraseSafe(row.label)}</b><p class="text-xs text-gray-500 whitespace-pre-line" data-phrase-row-preview="${phraseSafe(row.key)}">${phraseSafe(row.text)}</p><label class="text-xs block mt-1">Testo audio personalizzato (opzionale)<textarea class="w-full border rounded p-1 text-xs" data-row-key="${phraseSafe(row.key)}" oninput="setPhraseRowAudioText(this.dataset.rowKey,this.value)" placeholder="Automatico dal testo e dalle risposte">${phraseSafe(data.rowAudioText?.[row.key]||'')}</textarea></label><div class="flex flex-wrap items-center gap-2 mt-1"><button type="button" data-phrase-row-audio="${phraseSafe(row.key)}" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio,true)" class="bg-yellow-500 text-white rounded p-2 text-xs font-bold"><span class="phrase-audio-icon">▶</span> Ascolta</button><button type="button" data-row-key="${phraseSafe(row.key)}" onclick="pickAud(this.dataset.rowKey)" class="border rounded p-2 text-xs font-bold">Carica audio</button>${dbAud[row.key]?`<button type="button" data-row-key="${phraseSafe(row.key)}" onclick="removePhraseRowAudio(this.dataset.rowKey)" class="text-red-600 text-xs font-bold">Rimuovi audio</button>`:''}${phraseAssetPreview(row.key,'audio')}</div></div>`).join('') || '<p class="text-xs text-gray-500">Inserisci prima il testo.</p>'}</div>`;
+    const fields = rows.map(row => {
+        const key = phraseSafe(row.key);
+        const mode = phraseRowAudioMode(data, row.key);
+        const hasFile = !!dbAud[row.key];
+        const missing = mode === 'file' && !hasFile;
+        const sourceLabel = mode === 'tts'
+            ? (hasFile ? 'Sintetizzatore attivo · registrazione conservata ma non utilizzata' : 'Sintetizzatore attivo (fr-FR)')
+            : (hasFile ? 'File audio attivo' : 'File audio da caricare');
+        return `<div class="border rounded-lg p-3 mb-2 bg-slate-50">
+            <b class="text-xs">Blocco ${row.blockIndex+1} · Item ${phraseSafe(row.label)}</b>
+            <p class="text-xs text-gray-500 whitespace-pre-line mb-2" data-phrase-row-preview="${key}">${phraseSafe(row.text)}</p>
+            <label class="block text-xs font-bold mb-2">Sorgente audio della frase
+                <select class="w-full border rounded p-2 text-xs bg-white mt-1" data-phrase-source="${key}" onchange="setPhraseRowAudioMode(this.dataset.phraseSource,this.value)">
+                    <option value="tts" ${mode==='tts'?'selected':''}>Sintetizzatore vocale (francese)</option>
+                    <option value="file" ${mode==='file'?'selected':''}>File audio allegato</option>
+                </select>
+            </label>
+            <div class="text-xs font-bold ${missing?'text-red-600':'text-emerald-700'} mb-2">${sourceLabel}</div>
+            ${mode==='tts'?`<label class="text-xs block mt-1">Testo da leggere (opzionale)<textarea class="w-full border rounded p-2 text-xs" data-row-key="${key}" oninput="setPhraseRowAudioText(this.dataset.rowKey,this.value)" placeholder="Automatico dal testo e dalle risposte">${phraseSafe(data.rowAudioText?.[row.key]||'')}</textarea></label>`:''}
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+                <button type="button" data-phrase-row-audio="${key}" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio,true)" ${missing?'disabled':''} class="bg-yellow-500 text-white rounded p-2 text-xs font-bold disabled:opacity-40"><span class="phrase-audio-icon">▶</span> Ascolta</button>
+                ${mode==='file'?`<button type="button" data-row-key="${key}" onclick="pickAud(this.dataset.rowKey)" class="border border-blue-300 bg-white rounded p-2 text-xs font-bold">${hasFile?'Sostituisci audio':'Carica audio'}</button>`:''}
+                ${hasFile?`<button type="button" data-row-key="${key}" onclick="removePhraseRowAudio(this.dataset.rowKey)" class="text-red-600 text-xs font-bold">Rimuovi audio</button>`:''}
+            </div>
+        </div>`;
+    }).join('');
+    return `<div id="phrase-row-audio-settings" class="bg-white border border-yellow-200 rounded-xl p-4"><h4 class="font-black text-yellow-900">Audio per frase / item</h4><p class="text-xs text-gray-500 mb-3">Scegli la sorgente per ogni item, anche alternando file audio e sintetizzatore nello stesso esercizio. Una riga = un item; se il testo è numerato (1., 2., …), le righe successive appartengono allo stesso numero fino al prossimo item. Dopo aver modificato l'ordine degli item, verifica gli audio associati.</p>${fields || '<p class="text-xs text-gray-500">Inserisci prima il testo.</p>'}</div>`;
 }
 
 function renderPhraseRebusBuilder() {
@@ -934,7 +990,7 @@ function renderPhraseRebusBuilder() {
         data.multiAudioKey = data.multiAudioKey || phraseMultiAudioKey();
         const cards=data.items.map((it,idx)=>{ const n=phraseEnsureMulti(it); return `<div class="bg-white border border-violet-200 rounded-xl p-4 shadow-sm"><div class="flex justify-between mb-3"><h4 class="font-black text-violet-900">Blocco di testo ${idx+1}</h4><button type="button" onclick="removePhraseRebusItem('${it.id}')" class="text-red-600 font-bold text-xs">Elimina</button></div><label class="text-[10px] font-bold text-gray-600 block">TESTO COMPLETO — Invio = nuova riga; usa ... in ogni punto in cui va inserita un'immagine<textarea oninput="updatePhraseItem('${it.id}','sentence',this.value)" onchange="renderPhraseRebusBuilder()" class="mt-1 w-full border rounded p-3 text-sm leading-relaxed min-h-[190px] font-mono" placeholder="Ma professeure de ... est ...\nMon professeur de ... est ...\nEt toi tu es comment Lupin ?\nOh moi, je suis ..., ..., ... et ...">${phraseSafe(it.sentence||'')}</textarea></label><p class="text-[10px] text-gray-500 mt-1">Puoi incollare tutto il testo in questo campo. Gli a-capo vengono mantenuti nell'esercizio.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">${Array.from({length:n},(_,i)=>`<label class="text-[10px] font-bold text-gray-600">VALORE CORRETTO DROP ${i+1}<input value="${phraseSafe(it.answers?.[i]||'')}" oninput="updatePhraseMultiAnswer('${it.id}',${i},this.value)" class="mt-1 w-full border rounded p-2 text-xs" placeholder="es. français"></label>`).join('')}</div>${n===0?'<div class="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">Inserisci almeno un <b>...</b> nel testo per creare le zone di drop.</div>':''}</div>`; }).join('');
         const pool=(data.pool||[]).map((c,i)=>`<div class="border rounded-lg p-2 bg-slate-50"><div class="flex justify-between items-center mb-2"><b class="text-[10px] text-gray-600">VISUAL ${i+1}</b>${phraseAssetPreview(c.imageKey)}</div><input value="${phraseSafe(c.label||'')}" oninput="updatePhrasePoolChoice('${c.id}',this.value)" placeholder="Valore interno, es. français" class="w-full border rounded p-2 text-xs mb-2"><button type="button" onclick="pickImg('${c.imageKey}')" class="w-full bg-white border border-blue-200 rounded p-2 text-xs font-bold">📷 Carica / sostituisci immagine</button><button type="button" onclick="removePhrasePoolChoice('${c.id}')" class="mt-2 text-red-600 text-xs font-bold">Elimina visual</button></div>`).join('');
-        wrap.innerHTML=`<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900"><b>Modalità 2 — Trascina le immagini nel testo.</b> È un unico step: scrivi o incolla l'intero testo nel campo sotto. <b>Invio crea una nuova riga</b> e ogni <code>...</code> crea una zona di drop. Lo studente vede nel pool solo i visual caricati; il valore interno serve esclusivamente per associare ogni immagine al drop corretto.</div><div class="bg-white border border-yellow-200 rounded-xl p-4"><div class="flex items-center justify-between mb-2 gap-3"><div><h4 class="font-black text-yellow-900">Audio generale (opzionale)</h4><p class="text-[10px] text-gray-500 mt-1">Senza file audio usa automaticamente la stessa voce sintetica delle consegne (fr-FR). Se carichi un audio manuale, quello ha priorità.</p></div>${phraseAssetPreview(data.multiAudioKey,'audio')}</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2"><button type="button" onclick="playPhraseMultiAudio()" class="bg-yellow-500 hover:bg-yellow-600 text-white rounded p-2 text-xs font-black">▶ Ascolta</button><button type="button" onclick="pausePhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">⏸ Pausa / Riprendi</button><button type="button" onclick="restartPhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">↺ Ricomincia</button><button type="button" onclick="pickAud('${data.multiAudioKey}')" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">🎵 Carica audio</button></div><div class="mt-2 text-[10px] font-bold text-gray-500">${dbAud[data.multiAudioKey]?'✓ Audio manuale caricato. Verrà usato al posto della sintesi vocale.':'Voce automatica: SpeechSynthesis del browser, come per le consegne.'}</div><label class="flex items-center gap-2 mt-2 text-xs"><input type="checkbox" ${phraseShowFullAudio(data,phraseBuilderLevel)?'checked':''} onchange="setPhraseFullAudioVisible(this.checked)"> Mostra anche ÉCOUTE generale nel gioco</label></div>${cards}${renderPhraseRowAudioFields(data)}<div class="bg-white border border-blue-200 rounded-xl p-4"><div class="flex justify-between items-center mb-3"><h4 class="font-black text-blue-900">Pool comune di immagini</h4><button type="button" onclick="addPhrasePoolChoice()" class="bg-blue-600 text-white px-3 py-2 rounded-full text-xs font-bold">+ Aggiungi visual</button></div><p class="text-xs text-gray-500 mb-3">Per ogni immagine indica il valore interno corrispondente (es. <b>français</b> per la bandierina francese). Questo testo non sarà visibile allo studente.</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">${pool||'<p class="text-xs text-gray-400">Aggiungi le immagini da trascinare.</p>'}</div></div>`;
+        wrap.innerHTML=`<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900"><b>Modalità 2 — Trascina le immagini nel testo.</b> È un unico step: scrivi o incolla l'intero testo nel campo sotto. <b>Invio crea una nuova riga</b> e ogni <code>...</code> crea una zona di drop. Lo studente vede nel pool solo i visual caricati; il valore interno serve esclusivamente per associare ogni immagine al drop corretto.</div><div class="bg-white border border-yellow-200 rounded-xl p-4"><div class="flex items-center justify-between mb-2 gap-3"><div><h4 class="font-black text-yellow-900">Audio generale (opzionale)</h4><p class="text-[10px] text-gray-500 mt-1">Senza file audio usa automaticamente la stessa voce sintetica delle consegne (fr-FR). Se carichi un audio manuale, quello ha priorità.</p></div>${phraseAssetPreview(data.multiAudioKey,'audio')}</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2"><button type="button" onclick="playPhraseMultiAudio()" class="bg-yellow-500 hover:bg-yellow-600 text-white rounded p-2 text-xs font-black">▶ Ascolta</button><button type="button" onclick="pausePhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">⏸ Pausa / Riprendi</button><button type="button" onclick="restartPhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">↺ Ricomincia</button><button type="button" onclick="pickAud('${data.multiAudioKey}')" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">🎵 Carica audio</button></div><div class="mt-2 text-[10px] font-bold text-gray-500">${dbAud[data.multiAudioKey]?'✓ Audio manuale caricato. Verrà usato al posto della sintesi vocale.':'Voce automatica: SpeechSynthesis del browser, come per le consegne.'}</div><label class="flex items-center gap-2 mt-2 text-xs"><input type="checkbox" ${phraseShowFullAudio(data,phraseBuilderLevel)?'checked':''} onchange="setPhraseFullAudioVisible(this.checked)"> Mostra anche ÉCOUTE generale nel gioco</label></div><button type="button" onclick="document.getElementById('phrase-row-audio-settings')?.scrollIntoView({block:'start'})" class="bg-yellow-50 border border-yellow-400 rounded-lg p-2 text-xs font-bold text-yellow-900">↓ Configura audio per ogni frase</button>${cards}${renderPhraseRowAudioFields(data)}<div class="bg-white border border-blue-200 rounded-xl p-4"><div class="flex justify-between items-center mb-3"><h4 class="font-black text-blue-900">Pool comune di immagini</h4><button type="button" onclick="addPhrasePoolChoice()" class="bg-blue-600 text-white px-3 py-2 rounded-full text-xs font-bold">+ Aggiungi visual</button></div><p class="text-xs text-gray-500 mb-3">Per ogni immagine indica il valore interno corrispondente (es. <b>français</b> per la bandierina francese). Questo testo non sarà visibile allo studente.</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">${pool||'<p class="text-xs text-gray-400">Aggiungi le immagini da trascinare.</p>'}</div></div>`;
         return;
     }
     wrap.innerHTML = data.items.map((it,idx) => {
@@ -3025,7 +3081,30 @@ function switchLvl(l) {
 function pickImg(k) { activeKey = k; document.getElementById('imgInp').click(); }
 function pickAud(k) { activeKey = k; document.getElementById('audInp').click(); }
 function handleImg(e) { if(!e.target.files[0]) return; const r = new FileReader(); r.onload=(ev)=>{ dbImg[activeKey]=ev.target.result; if(activeKey==='mapper_bg'){ const p = document.getElementById('mapper-preview'); if(p) { p.src=ev.target.result; p.classList.remove('hidden'); } const h = document.getElementById('mapper-hint'); if(h) h.classList.add('hidden'); } if(String(activeKey).startsWith('phrase_') && !document.getElementById('phrase-modal')?.classList.contains('hidden')) renderPhraseRebusBuilder(); if(String(activeKey).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder(); loadStep(curStep); }; r.readAsDataURL(e.target.files[0]); e.target.value = ''; }
-function handleAud(e) { if(!e.target.files[0]) return; const key=activeKey; const r = new FileReader(); r.onload=(ev)=>{dbAud[key]=ev.target.result; if(String(key).startsWith('phrase_') && !document.getElementById('phrase-modal')?.classList.contains('hidden')) { const d=phraseLevelData(); if(key === (d.multiAudioKey || phraseMultiAudioKey())) { d.multiAudioSource='uploaded'; d.multiTtsSource=''; } renderPhraseRebusBuilder(); } if(String(key).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder(); loadStep(curStep);}; r.readAsDataURL(e.target.files[0]); e.target.value = ''; }
+function handleAud(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const key = activeKey;
+    const phraseLevel = phraseBuilderLevel;
+    const phraseData = String(key).startsWith('phrase_') ? phraseLevelData(phraseLevel) : null;
+    const isRow = phraseData?.layout === 'multi' && phraseMultiRows(phraseData, phraseLevel).some(row => row.key === key);
+    const r = new FileReader();
+    r.onload = ev => {
+        dbAud[key] = ev.target.result;
+        if (phraseData) {
+            if (key === (phraseData.multiAudioKey || phraseMultiAudioKey(phraseLevel))) {
+                phraseData.multiAudioSource = 'uploaded'; phraseData.multiTtsSource = '';
+            }
+            if (isRow) (phraseData.rowAudioMode ||= {})[key] = 'file';
+            if (phraseBuilderLevel === phraseLevel && !document.getElementById('phrase-modal')?.classList.contains('hidden')) refreshPhraseAudioBuilder(isRow ? key : null);
+        }
+        if (String(key).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder();
+        loadStep(curStep);
+    };
+    r.onerror = () => alert('Impossibile leggere il file audio. Riprova.');
+    r.readAsDataURL(file);
+    e.target.value = '';
+}
 
 function playConsigne() { 
     if (getCurrentType() === 'phrase_rebus') phraseStopMultiPlayback();
@@ -3285,6 +3364,17 @@ async function exportToZIP() {
     const itemsD = itemsDRaw.split(';').map(i=>i.trim()).filter(Boolean);
 
     if(itemsF.length === 0 && !['crossword','autocollantes','phrase_rebus',...HOURRA_TYPES].includes(typeF) && typeD !== 'crossword') { alert('Dati mancanti!'); return; }
+
+    // Do not export an item explicitly configured for a recording without one.
+    for (const [level, type, suffix] of [['facile',typeF,'f'], ['difficile',typeD,'d']]) {
+        const data = phraseRebusData[level];
+        if (type !== 'phrase_rebus' || data?.layout !== 'multi' || !document.getElementById('enable-'+suffix)?.checked) continue;
+        const missing = phraseMultiRows(data, level).find(row => phraseRowAudioMode(data, row.key) === 'file' && !dbAud[row.key]);
+        if (missing) {
+            alert(`Phrase-rébus (${level}), blocco ${missing.blockIndex+1}, item ${missing.label}: carica il file audio oppure scegli il sintetizzatore prima di esportare.`);
+            return;
+        }
+    }
 
     const zip = new JSZip();
     const assetsFolder = zip.folder('assets');
