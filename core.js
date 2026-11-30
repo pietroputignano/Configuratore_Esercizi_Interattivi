@@ -67,9 +67,12 @@ function fillDressingReadingFromMapper(level) {
     const lines = mappedZones.filter(z => z.kind !== 'static' && z.label && z.label.includes('...'))
         .map(z => dressingCompletedText(z.label, z.word).trim()).filter(Boolean);
     if (!lines.length) { alert('Nel Mapper non ci sono frasi da completare. Scrivi le frasi manualmente.'); return; }
-    if (input.value.trim() && !confirm('Sostituire il testo esistente con le frasi del Mapper?')) return;
+    const d=activityAudioFull(level);
+    if ((activityAudioSettings[d.key]?.text||input.value).trim() && !confirm('Sostituire il testo esistente con le frasi del Mapper?')) return;
     input.value = lines.join('\n');
-    if (getCurrentType() === 'dressing') loadStep(curStep);
+    activityAudioSetText(level,d.key,input.value);
+    if(activityAudioResolved(d,level).mode==='none')activityAudioSetMode(level,d.key,'tts');
+    else {renderActivityAudioPanel(level);if(level===curLvl&&getCurrentType()==='dressing')loadStep(curStep);}
 }
 function stopDressingAudio() {
     if (dressingPlayback.audio) { try {dressingPlayback.audio.pause(); dressingPlayback.audio.currentTime=0;} catch (_) {} }
@@ -81,10 +84,12 @@ function updateDressingAudioUI() {
     if (icon) icon.textContent = dressingPlayback.paused ? '▶' : (dressingPlayback.mode ? '⏸' : '▶');
 }
 function playDressingFullAudio(restart = false) {
-    const text = getDressingReadingText();
-    if (!text) { alert('Inserisci le frasi complete nel campo Dressing Game del configuratore.'); return; }
-    const audioKey = 'dressing_full_audio_' + (curLvl === 'facile' ? 'f' : 'd');
-    const src = isPlayerMode() ? GAME_CONFIG.audio?.[audioKey] : dbAud[audioKey];
+    const a=activityAudioResolved(activityAudioFull());
+    if(a.mode==='none')return;
+    const text=a.text, src=a.mode==='file'?a.src:null;
+    if(a.mode==='file'&&!src){alert('Audio indisponible.');return;}
+    if(!src&&!text){alert('Inserisci le frasi complete nel configuratore.');return;}
+    if(!dressingPlayback.mode)phraseStopMultiPlayback();
     if (!restart && dressingPlayback.mode === 'file' && dressingPlayback.audio) {
         if (dressingPlayback.audio.paused) dressingPlayback.audio.play().catch(()=>{});
         else dressingPlayback.audio.pause();
@@ -692,6 +697,7 @@ function openPhraseRebusBuilder(level) {
 function closePhraseRebusBuilder() {
     phraseStopMultiPlayback();
     document.getElementById('phrase-modal').classList.add('hidden');
+    refreshActivityAudioPanels();
     if (curLvl === phraseBuilderLevel && getCurrentType() === 'phrase_rebus') startGame();
 }
 function setPhraseMode(v) {
@@ -797,10 +803,17 @@ function phraseRowText(data, row) {
     return String(data.rowAudioText?.[row.key] || '').trim() || row.text;
 }
 function phraseShowFullAudio(data, level) {
-    return data.showFullAudio ?? !!phraseAsset(data.multiAudioKey || phraseMultiAudioKey(level), true);
+    const d=activityAudioFull(level);
+    return !!d && activityAudioResolved(d,level).mode!=='none';
 }
 function setPhraseFullAudioVisible(checked) {
-    phraseLevelData().showFullAudio = checked;
+    const data=phraseLevelData();
+    data.showFullAudio=checked;
+    const key=data.multiAudioKey||phraseMultiAudioKey(phraseBuilderLevel);
+    const cfg=activityAudioSettings[key]||={};
+    if(!checked&&cfg.mode&&cfg.mode!=='none')cfg.lastMode=cfg.mode;
+    cfg.mode=checked?(cfg.lastMode|| (cfg.mode&&cfg.mode!=='none'?cfg.mode:'tts')):'none';
+    refreshActivityAudioPanels();
     if (curLvl === phraseBuilderLevel && getCurrentType() === 'phrase_rebus') startGame();
 }
 function setPhraseRowAudioText(key, value) {
@@ -812,7 +825,7 @@ function setPhraseRowAudioText(key, value) {
 // projects keep their previous behavior: uploaded audio first, otherwise TTS.
 function phraseRowAudioMode(data, key) {
     const saved = data.rowAudioMode?.[key];
-    return saved === 'file' || saved === 'tts' ? saved : (phraseAsset(key, true) ? 'file' : 'tts');
+    return ['file','tts','none'].includes(saved) ? saved : (phraseAsset(key, true) ? 'file' : 'tts');
 }
 function refreshPhraseAudioBuilder(key) {
     const wrap = document.getElementById('phrase-items-container');
@@ -824,10 +837,11 @@ function refreshPhraseAudioBuilder(key) {
 }
 function setPhraseRowAudioMode(key, mode) {
     const data = phraseLevelData();
-    if (!['tts','file'].includes(mode) || !phraseMultiRows(data, phraseBuilderLevel).some(row => row.key === key)) return;
+    if (!['tts','file','none'].includes(mode) || !phraseMultiRows(data, phraseBuilderLevel).some(row => row.key === key)) return;
     phraseStopMultiPlayback();
     (data.rowAudioMode ||= {})[key] = mode;
     refreshPhraseAudioBuilder(key);
+    refreshActivityAudioPanels();
 }
 function removePhraseRowAudio(key) {
     phraseStopMultiPlayback();
@@ -835,6 +849,7 @@ function removePhraseRowAudio(key) {
     const data = phraseLevelData();
     (data.rowAudioMode ||= {})[key] = 'tts';
     refreshPhraseAudioBuilder(key);
+    refreshActivityAudioPanels();
 }
 
 function phraseGetPlaybackData() {
@@ -905,7 +920,12 @@ function playPhraseAudioSelection(key, src, text) {
 }
 function playPhraseMultiAudio() {
     const data = phraseGetPlaybackData();
-    playPhraseAudioSelection('full', phraseMultiAudioSource(data), phraseBuildCompleteText(data));
+    const level=!isPlayerMode()&&!document.getElementById('phrase-modal')?.classList.contains('hidden')?phraseBuilderLevel:curLvl;
+    const d=activityAudioFull(level); if(!d)return;
+    const a=activityAudioResolved(d,level);
+    if(a.mode==='none')return;
+    if(a.mode==='file'&&!a.src){alert('Carica il file audio.');return;}
+    playPhraseAudioSelection('full',a.mode==='file'?a.src:null,a.text);
 }
 function playPhraseRowAudio(key, builder = false) {
     const level = builder ? phraseBuilderLevel : curLvl;
@@ -913,6 +933,7 @@ function playPhraseRowAudio(key, builder = false) {
     const row = phraseMultiRows(data, level).find(r => r.key === key);
     if (!row) return;
     const mode = phraseRowAudioMode(data, key);
+    if(mode==='none')return;
     const src = mode === 'file' ? phraseAsset(key, true) : null;
     if (mode === 'file' && !src) {
         phraseStopMultiPlayback();
@@ -950,7 +971,7 @@ function renderPhraseRowAudioFields(data) {
         const mode = phraseRowAudioMode(data, row.key);
         const hasFile = !!dbAud[row.key];
         const missing = mode === 'file' && !hasFile;
-        const sourceLabel = mode === 'tts'
+        const sourceLabel = mode === 'none' ? 'Lettura disattivata' : mode === 'tts'
             ? (hasFile ? 'Sintetizzatore attivo · registrazione conservata ma non utilizzata' : 'Sintetizzatore attivo (fr-FR)')
             : (hasFile ? 'File audio attivo' : 'File audio da caricare');
         return `<div class="border rounded-lg p-3 mb-2 bg-slate-50">
@@ -958,6 +979,7 @@ function renderPhraseRowAudioFields(data) {
             <p class="text-xs text-gray-500 whitespace-pre-line mb-2" data-phrase-row-preview="${key}">${phraseSafe(row.text)}</p>
             <label class="block text-xs font-bold mb-2">Sorgente audio della frase
                 <select class="w-full border rounded p-2 text-xs bg-white mt-1" data-phrase-source="${key}" onchange="setPhraseRowAudioMode(this.dataset.phraseSource,this.value)">
+                    <option value="none" ${mode==='none'?'selected':''}>Nessuna lettura</option>
                     <option value="tts" ${mode==='tts'?'selected':''}>Sintetizzatore vocale (francese)</option>
                     <option value="file" ${mode==='file'?'selected':''}>File audio allegato</option>
                 </select>
@@ -965,8 +987,8 @@ function renderPhraseRowAudioFields(data) {
             <div class="text-xs font-bold ${missing?'text-red-600':'text-emerald-700'} mb-2">${sourceLabel}</div>
             ${mode==='tts'?`<label class="text-xs block mt-1">Testo da leggere (opzionale)<textarea class="w-full border rounded p-2 text-xs" data-row-key="${key}" oninput="setPhraseRowAudioText(this.dataset.rowKey,this.value)" placeholder="Automatico dal testo e dalle risposte">${phraseSafe(data.rowAudioText?.[row.key]||'')}</textarea></label>`:''}
             <div class="flex flex-wrap items-center gap-2 mt-2">
-                <button type="button" data-phrase-row-audio="${key}" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio,true)" ${missing?'disabled':''} class="bg-yellow-500 text-white rounded p-2 text-xs font-bold disabled:opacity-40"><span class="phrase-audio-icon">▶</span> Ascolta</button>
-                ${mode==='file'?`<button type="button" data-row-key="${key}" onclick="pickAud(this.dataset.rowKey)" class="border border-blue-300 bg-white rounded p-2 text-xs font-bold">${hasFile?'Sostituisci audio':'Carica audio'}</button>`:''}
+                <button type="button" data-phrase-row-audio="${key}" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio,true)" ${missing||mode==='none'?'disabled':''} class="bg-yellow-500 text-white rounded p-2 text-xs font-bold disabled:opacity-40"><span class="phrase-audio-icon">▶</span> Ascolta</button>
+                <button type="button" data-row-key="${key}" onclick="pickAud(this.dataset.rowKey)" class="border border-blue-300 bg-white rounded p-2 text-xs font-bold">${hasFile?'Sostituisci audio':'Carica audio'}</button>
                 ${hasFile?`<button type="button" data-row-key="${key}" onclick="removePhraseRowAudio(this.dataset.rowKey)" class="text-red-600 text-xs font-bold">Rimuovi audio</button>`:''}
             </div>
         </div>`;
@@ -990,7 +1012,7 @@ function renderPhraseRebusBuilder() {
         data.multiAudioKey = data.multiAudioKey || phraseMultiAudioKey();
         const cards=data.items.map((it,idx)=>{ const n=phraseEnsureMulti(it); return `<div class="bg-white border border-violet-200 rounded-xl p-4 shadow-sm"><div class="flex justify-between mb-3"><h4 class="font-black text-violet-900">Blocco di testo ${idx+1}</h4><button type="button" onclick="removePhraseRebusItem('${it.id}')" class="text-red-600 font-bold text-xs">Elimina</button></div><label class="text-[10px] font-bold text-gray-600 block">TESTO COMPLETO — Invio = nuova riga; usa ... in ogni punto in cui va inserita un'immagine<textarea oninput="updatePhraseItem('${it.id}','sentence',this.value)" onchange="renderPhraseRebusBuilder()" class="mt-1 w-full border rounded p-3 text-sm leading-relaxed min-h-[190px] font-mono" placeholder="Ma professeure de ... est ...\nMon professeur de ... est ...\nEt toi tu es comment Lupin ?\nOh moi, je suis ..., ..., ... et ...">${phraseSafe(it.sentence||'')}</textarea></label><p class="text-[10px] text-gray-500 mt-1">Puoi incollare tutto il testo in questo campo. Gli a-capo vengono mantenuti nell'esercizio.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">${Array.from({length:n},(_,i)=>`<label class="text-[10px] font-bold text-gray-600">VALORE CORRETTO DROP ${i+1}<input value="${phraseSafe(it.answers?.[i]||'')}" oninput="updatePhraseMultiAnswer('${it.id}',${i},this.value)" class="mt-1 w-full border rounded p-2 text-xs" placeholder="es. français"></label>`).join('')}</div>${n===0?'<div class="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">Inserisci almeno un <b>...</b> nel testo per creare le zone di drop.</div>':''}</div>`; }).join('');
         const pool=(data.pool||[]).map((c,i)=>`<div class="border rounded-lg p-2 bg-slate-50"><div class="flex justify-between items-center mb-2"><b class="text-[10px] text-gray-600">VISUAL ${i+1}</b>${phraseAssetPreview(c.imageKey)}</div><input value="${phraseSafe(c.label||'')}" oninput="updatePhrasePoolChoice('${c.id}',this.value)" placeholder="Valore interno, es. français" class="w-full border rounded p-2 text-xs mb-2"><button type="button" onclick="pickImg('${c.imageKey}')" class="w-full bg-white border border-blue-200 rounded p-2 text-xs font-bold">📷 Carica / sostituisci immagine</button><button type="button" onclick="removePhrasePoolChoice('${c.id}')" class="mt-2 text-red-600 text-xs font-bold">Elimina visual</button></div>`).join('');
-        wrap.innerHTML=`<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900"><b>Modalità 2 — Trascina le immagini nel testo.</b> È un unico step: scrivi o incolla l'intero testo nel campo sotto. <b>Invio crea una nuova riga</b> e ogni <code>...</code> crea una zona di drop. Lo studente vede nel pool solo i visual caricati; il valore interno serve esclusivamente per associare ogni immagine al drop corretto.</div><div class="bg-white border border-yellow-200 rounded-xl p-4"><div class="flex items-center justify-between mb-2 gap-3"><div><h4 class="font-black text-yellow-900">Audio generale (opzionale)</h4><p class="text-[10px] text-gray-500 mt-1">Senza file audio usa automaticamente la stessa voce sintetica delle consegne (fr-FR). Se carichi un audio manuale, quello ha priorità.</p></div>${phraseAssetPreview(data.multiAudioKey,'audio')}</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2"><button type="button" onclick="playPhraseMultiAudio()" class="bg-yellow-500 hover:bg-yellow-600 text-white rounded p-2 text-xs font-black">▶ Ascolta</button><button type="button" onclick="pausePhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">⏸ Pausa / Riprendi</button><button type="button" onclick="restartPhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">↺ Ricomincia</button><button type="button" onclick="pickAud('${data.multiAudioKey}')" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">🎵 Carica audio</button></div><div class="mt-2 text-[10px] font-bold text-gray-500">${dbAud[data.multiAudioKey]?'✓ Audio manuale caricato. Verrà usato al posto della sintesi vocale.':'Voce automatica: SpeechSynthesis del browser, come per le consegne.'}</div><label class="flex items-center gap-2 mt-2 text-xs"><input type="checkbox" ${phraseShowFullAudio(data,phraseBuilderLevel)?'checked':''} onchange="setPhraseFullAudioVisible(this.checked)"> Mostra anche ÉCOUTE generale nel gioco</label></div><button type="button" onclick="document.getElementById('phrase-row-audio-settings')?.scrollIntoView({block:'start'})" class="bg-yellow-50 border border-yellow-400 rounded-lg p-2 text-xs font-bold text-yellow-900">↓ Configura audio per ogni frase</button>${cards}${renderPhraseRowAudioFields(data)}<div class="bg-white border border-blue-200 rounded-xl p-4"><div class="flex justify-between items-center mb-3"><h4 class="font-black text-blue-900">Pool comune di immagini</h4><button type="button" onclick="addPhrasePoolChoice()" class="bg-blue-600 text-white px-3 py-2 rounded-full text-xs font-bold">+ Aggiungi visual</button></div><p class="text-xs text-gray-500 mb-3">Per ogni immagine indica il valore interno corrispondente (es. <b>français</b> per la bandierina francese). Questo testo non sarà visibile allo studente.</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">${pool||'<p class="text-xs text-gray-400">Aggiungi le immagini da trascinare.</p>'}</div></div>`;
+        wrap.innerHTML=`<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900"><b>Modalità 2 — Trascina le immagini nel testo.</b> È un unico step: scrivi o incolla l'intero testo nel campo sotto. <b>Invio crea una nuova riga</b> e ogni <code>...</code> crea una zona di drop. Lo studente vede nel pool solo i visual caricati; il valore interno serve esclusivamente per associare ogni immagine al drop corretto.</div><div class="bg-white border border-yellow-200 rounded-xl p-4"><div class="flex items-center justify-between mb-2 gap-3"><div><h4 class="font-black text-yellow-900">Audio generale (opzionale)</h4><p class="text-[10px] text-gray-500 mt-1">Senza file audio usa automaticamente la stessa voce sintetica delle consegne (fr-FR). La sorgente si sceglie nel pannello Audio del livello.</p></div>${phraseAssetPreview(data.multiAudioKey,'audio')}</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2"><button type="button" onclick="playPhraseMultiAudio()" class="bg-yellow-500 hover:bg-yellow-600 text-white rounded p-2 text-xs font-black">▶ Ascolta</button><button type="button" onclick="pausePhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">⏸ Pausa / Riprendi</button><button type="button" onclick="restartPhraseMultiAudio()" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">↺ Ricomincia</button><button type="button" onclick="pickAud('${data.multiAudioKey}')" class="bg-white border border-yellow-300 rounded p-2 text-xs font-bold">🎵 Carica audio</button></div><div class="mt-2 text-[10px] font-bold text-gray-500">${dbAud[data.multiAudioKey]?'✓ Audio manuale caricato. Sorgente configurabile nel pannello Audio.':'Voce automatica: SpeechSynthesis del browser, come per le consegne.'}</div><label class="flex items-center gap-2 mt-2 text-xs"><input type="checkbox" ${phraseShowFullAudio(data,phraseBuilderLevel)?'checked':''} onchange="setPhraseFullAudioVisible(this.checked)"> Mostra anche ÉCOUTE generale nel gioco</label></div><button type="button" onclick="document.getElementById('phrase-row-audio-settings')?.scrollIntoView({block:'start'})" class="bg-yellow-50 border border-yellow-400 rounded-lg p-2 text-xs font-bold text-yellow-900">↓ Configura audio per ogni frase</button>${cards}${renderPhraseRowAudioFields(data)}<div class="bg-white border border-blue-200 rounded-xl p-4"><div class="flex justify-between items-center mb-3"><h4 class="font-black text-blue-900">Pool comune di immagini</h4><button type="button" onclick="addPhrasePoolChoice()" class="bg-blue-600 text-white px-3 py-2 rounded-full text-xs font-bold">+ Aggiungi visual</button></div><p class="text-xs text-gray-500 mb-3">Per ogni immagine indica il valore interno corrispondente (es. <b>français</b> per la bandierina francese). Questo testo non sarà visibile allo studente.</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">${pool||'<p class="text-xs text-gray-400">Aggiungi le immagini da trascinare.</p>'}</div></div>`;
         return;
     }
     wrap.innerHTML = data.items.map((it,idx) => {
@@ -1405,6 +1427,7 @@ function initGame() {
     document.getElementById('start-titre') && (document.getElementById('start-titre').innerText = titreText);
     
     toggleToolBtns('f'); toggleToolBtns('d');
+    refreshActivityAudioPanels();
 }
 
 function showStartScreen() {
@@ -1711,7 +1734,8 @@ function calculateScore(type) {
 }
 
 function showEndScreen() {
-    if (getCurrentType() === 'phrase_rebus') phraseStopMultiPlayback();
+    phraseStopMultiPlayback();
+    stopDressingAudio();
     destroyActiveSortables();
     document.getElementById('end-screen').classList.remove('hidden');
     document.getElementById('end-screen').classList.remove('solutions-visible');
@@ -2165,7 +2189,7 @@ function renderPhraseMulti(data,stage,pool){
                 html+=`<span class="phrase-rebus-target phrase-multi-target" data-answer="${phraseSafe(answer)}" aria-label="Zone de réponse"></span>`;
             }
         });
-        return `<div class="phrase-multi-row phrase-multi-audio-row"><button type="button" class="phrase-row-audio-btn" data-phrase-row-audio="${phraseSafe(row.key)}" data-audio-label="l’item ${phraseSafe(row.label)}" aria-label="Écouter l’item ${phraseSafe(row.label)}" aria-pressed="false" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio)"><span class="phrase-audio-icon" aria-hidden="true">▶</span></button><div class="phrase-multi-row-text">${html}</div></div>`;
+        return `<div class="phrase-multi-row ${phraseRowAudioMode(data,row.key)!=='none'?'phrase-multi-audio-row':''}">${phraseRowAudioMode(data,row.key)!=='none'?`<button type="button" class="phrase-row-audio-btn" data-phrase-row-audio="${phraseSafe(row.key)}" data-audio-label="l’item ${phraseSafe(row.label)}" aria-label="Écouter l’item ${phraseSafe(row.label)}" aria-pressed="false" onclick="playPhraseRowAudio(this.dataset.phraseRowAudio)"><span class="phrase-audio-icon" aria-hidden="true">▶</span></button>`:''}<div class="phrase-multi-row-text">${html}</div></div>`;
     }).join('');
     const audioControls=`<div class="phrase-multi-audio-controls"><button id="phrase-multi-audio-main" type="button" onclick="togglePhraseMultiAudio()" class="phrase-rebus-audio-btn phrase-multi-audio-main" aria-label="Écouter" title="Écouter"><span class="phrase-audio-icon">▶</span><span>ÉCOUTE</span></button><button type="button" onclick="restartPhraseMultiAudio()" class="phrase-rebus-audio-restart" title="Recommencer depuis le début" aria-label="Recommencer depuis le début">↺</button></div>`;
     stage.innerHTML=`<div class="phrase-rebus-stage phrase-multi-stage"><div class="phrase-multi-sheet">${rows}</div></div>`;
@@ -2196,7 +2220,7 @@ function fitPhraseRebusToViewport() {
     const sizes=multi?[100,92,84,76,68,62]:[116,104,94,84,74,66];
     const fonts=multi?[17,16,15,14,13,12]:[22,20,18,16,15,14];
     const instruction=area.querySelector('.exercise-instruction');
-    const audio=area.querySelector('.phrase-multi-audio-controls');
+    const audio=area.querySelector('.phrase-multi-audio-controls, .activity-full-audio-controls');
     const available=Math.max(0,area.clientHeight-(instruction?.offsetHeight||0)-(audio?.offsetHeight||0)-30);
     area.style.overflowY='hidden';
     for(let i=0;i<sizes.length;i++){
@@ -2301,6 +2325,7 @@ function loadStep(idx) {
     if(hourraAudio) { try{hourraAudio.pause();hourraAudio.currentTime=0;}catch(_){}hourraAudio=null; }
     destroyActiveSortables();
     curStep = idx; renderNav();
+    refreshActivityAudioPanels();
     if (isPlayerMode() && window.BSMART_SCORM) {
         window.BSMART_SCORM.saveState({ level: curLvl, step: curStep, status: status, errorTracker: errorTracker });
     }
@@ -2325,7 +2350,7 @@ function loadStep(idx) {
         stage.parentElement.insertBefore(pool, stage.nextSibling);
     }
     // Remove audio controls from a previous Phrase-rebus render before rebuilding.
-    document.querySelectorAll('.phrase-multi-audio-controls').forEach(el => el.remove());
+    document.querySelectorAll('.phrase-multi-audio-controls, .activity-full-audio-controls').forEach(el => el.remove());
     stage.innerHTML = '';
     pool.innerHTML = '';
     stage.classList.remove('domino-stage');
@@ -2334,6 +2359,11 @@ function loadStep(idx) {
     pool.classList.remove('domino-pool', 'dressing-pool-complete');
     pool.style.removeProperty('--domino-scale');
     stage.classList.remove('hourra-stage');
+    const fullAudio=activityAudioFull();
+    if(type!=='dressing' && !(type==='phrase_rebus' && getPhraseLevelData().layout==='multi')) {
+        const button=activityAudioButton(fullAudio);
+        if(button)stage.insertAdjacentHTML('beforebegin',`<div class="activity-full-audio-controls">${button}</div>`);
+    }
     if(hourraIsType(type)) { hourraRenderStep(stage,pool); return; }
    if(type === 'crossword') {
         cwActiveEntryKey = '';
@@ -2374,7 +2404,7 @@ function loadStep(idx) {
         const sentence = phraseSafe(item.sentence || '...');
         const parts = sentence.split('...');
         const sentenceHtml = `${parts[0] || ''}<span id="phrase-target" class="phrase-rebus-target" aria-label="Zone de réponse"></span>${parts.slice(1).join('...') || ''}`;
-        const audioBtn = (phraseAsset(item.audioKey,true) || data.mode === 'image') ? `<button type="button" onclick="playPhraseRebusAudio('${item.id}')" class="phrase-rebus-audio-btn"><span>▶</span> ÉCOUTE</button>` : '';
+        const audioBtn = activityAudioButton(activityAudioStep(), 'phrase-rebus-audio-btn');
         stage.innerHTML = `<div class="phrase-rebus-stage">${audioBtn}<div class="phrase-rebus-main"${mainClick}>${mainHtml}</div><div class="phrase-rebus-sentence">${sentenceHtml}</div><button id="phrase-continue-btn" type="button" onclick="continuePhraseRebus()" class="hidden phrase-rebus-continue">Continuer</button></div>`;
         let choices=[];
         if(data.mode === 'word') {
@@ -2407,14 +2437,7 @@ function loadStep(idx) {
     if(items.length === 0) return;
     const word = items[idx];
 
-    let stepAudioHtml = '';
-    // Se la lettura dello step e' abilitata mostriamo sempre il comando ÉCOUTE.
-    // playStepAudio() usa l'audio caricato quando disponibile e, in assenza,
-    // ricade sulla sintesi vocale del browser (fr-FR).
-    if (type !== 'dressing' && isStepReadingEnabled()) {
-        const safeWord = String(word).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        stepAudioHtml = `<button type="button" data-word="${safeWord}" onclick="playStepAudio(this)" class="mb-6 bg-orange-100 border-2 border-orange-400 text-orange-700 rounded-full px-8 py-2 font-black text-lg hover:bg-orange-200 transition shadow-md flex items-center justify-center gap-3 mx-auto"><span>▶</span> ÉCOUTE</button>`;
-    }
+    const stepAudioHtml = activityAudioButton(activityAudioStep());
 
     if(type === 'autocollantes') {
         // AUTOCOLLANTES e' un unico step: tutte le basi del livello vengono mostrate
@@ -2488,7 +2511,7 @@ function loadStep(idx) {
             zonesHtml += `<div class="${wrapperClass}" style="left:${z.left}; top:${z.top}; width:${z.width}; height:${z.height}">${labelHtml}</div>`;
         });
 
-        const reading = getDressingReadingText();
+        const reading = activityAudioResolved(activityAudioFull()).mode!=='none';
         const audioControls = reading ? `<div class="dressing-audio-controls"><button id="dressing-audio-main" type="button" onclick="playDressingFullAudio()" class="dressing-audio-main"><span class="dressing-audio-icon">▶</span> ÉCOUTE</button><button type="button" onclick="restartDressingFullAudio()" class="dressing-audio-restart" aria-label="Réécouter depuis le début" title="Réécouter depuis le début">↺</button></div>` : '';
         stage.insertAdjacentHTML('beforeend', `${audioControls}<div class="dressing-board relative w-full max-w-[900px] aspect-[9/5] bg-slate-50 border-4 border-gray-300 shadow-2xl rounded-2xl flex items-center justify-center overflow-hidden">${bg}${zonesHtml}</div><button id="dressing-verify-btn" type="button" onclick="verifyDressing()" class="dressing-verify-btn" hidden disabled>VÉRIFIER</button>`);
         scheduleDressingFit();
@@ -3085,12 +3108,14 @@ function handleAud(e) {
     const file = e.target.files[0];
     if (!file) return;
     const key = activeKey;
-    const phraseLevel = phraseBuilderLevel;
+    const match=['facile','difficile'].map(level=>({level,d:activityAudioFind(level,key)})).find(x=>x.d);
+    const phraseLevel = match?.level || phraseBuilderLevel;
     const phraseData = String(key).startsWith('phrase_') ? phraseLevelData(phraseLevel) : null;
     const isRow = phraseData?.layout === 'multi' && phraseMultiRows(phraseData, phraseLevel).some(row => row.key === key);
     const r = new FileReader();
     r.onload = ev => {
         dbAud[key] = ev.target.result;
+        if(match && !match.d.row){(activityAudioSettings[key]||={}).mode='file';activityAudioSettings[key].noLegacy=false;}
         if (phraseData) {
             if (key === (phraseData.multiAudioKey || phraseMultiAudioKey(phraseLevel))) {
                 phraseData.multiAudioSource = 'uploaded'; phraseData.multiTtsSource = '';
@@ -3099,6 +3124,7 @@ function handleAud(e) {
             if (phraseBuilderLevel === phraseLevel && !document.getElementById('phrase-modal')?.classList.contains('hidden')) refreshPhraseAudioBuilder(isRow ? key : null);
         }
         if (String(key).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder();
+        refreshActivityAudioPanels();
         loadStep(curStep);
     };
     r.onerror = () => alert('Impossibile leggere il file audio. Riprova.');
@@ -3107,7 +3133,8 @@ function handleAud(e) {
 }
 
 function playConsigne() { 
-    if (getCurrentType() === 'phrase_rebus') phraseStopMultiPlayback();
+    phraseStopMultiPlayback();
+    stopDressingAudio();
     const key = curLvl === 'facile' ? 'aud-f' : 'aud-d'; 
     const audioSrc = (typeof GAME_CONFIG !== 'undefined') ? GAME_CONFIG.audio[key] : dbAud[key];
     if(audioSrc) new Audio(audioSrc).play(); 
@@ -3365,14 +3392,12 @@ async function exportToZIP() {
 
     if(itemsF.length === 0 && !['crossword','autocollantes','phrase_rebus',...HOURRA_TYPES].includes(typeF) && typeD !== 'crossword') { alert('Dati mancanti!'); return; }
 
-    // Do not export an item explicitly configured for a recording without one.
-    for (const [level, type, suffix] of [['facile',typeF,'f'], ['difficile',typeD,'d']]) {
-        const data = phraseRebusData[level];
-        if (type !== 'phrase_rebus' || data?.layout !== 'multi' || !document.getElementById('enable-'+suffix)?.checked) continue;
-        const missing = phraseMultiRows(data, level).find(row => phraseRowAudioMode(data, row.key) === 'file' && !dbAud[row.key]);
-        if (missing) {
-            alert(`Phrase-rébus (${level}), blocco ${missing.blockIndex+1}, item ${missing.label}: carica il file audio oppure scegli il sintetizzatore prima di esportare.`);
-            return;
+    for (const [level,type,suffix] of [['facile',typeF,'f'],['difficile',typeD,'d']]) {
+        if(!document.getElementById('enable-'+suffix)?.checked)continue;
+        for(const d of activityAudioDescriptors(level,type)) {
+            const a=activityAudioResolved(d,level,type);
+            if(a.mode==='file'&&!a.src){alert(`${level} — ${d.label}: carica il file audio oppure scegli il sintetizzatore.`);return;}
+            if(a.mode==='tts'&&!String(a.text||'').trim()&&(activityAudioSettings[d.key]?.mode==='tts')){alert(`${level} — ${d.label}: inserisci il testo da leggere.`);return;}
         }
     }
 
@@ -3382,7 +3407,7 @@ async function exportToZIP() {
 
     let exportedCore, exportedStyle;
     try {
-        const [coreResp, styleResp] = await Promise.all([fetch('core.js', {cache:'no-cache'}), fetch('style.css', {cache:'no-cache'})]);
+        const [coreResp, styleResp] = await Promise.all([fetch(document.querySelector('script[src^="core.js"]')?.getAttribute('src')||'core.js', {cache:'no-cache'}), fetch(document.querySelector('link[href^="style.css"]')?.getAttribute('href')||'style.css', {cache:'no-cache'})]);
         if (!coreResp.ok || !styleResp.ok) throw new Error('Impossibile leggere core.js o style.css');
         exportedCore = await coreResp.text();
         exportedStyle = await styleResp.text();
@@ -3433,7 +3458,7 @@ async function exportToZIP() {
         domino: getDominoSettings(),
         cwVerbLabel, cwShowClues, cwDisplayOptions: {facile:getCWDisplayOptions('facile'), difficile:getCWDisplayOptions('difficile')}, mappedZones, cwData, cwClues, rebusData, autocollantesData, phraseRebusData, hourraData,
         dressingFullText: {facile: getDressingReadingText('facile'), difficile: getDressingReadingText('difficile')},
-        images: expImg, audio: expAud,
+        images: expImg, audio: expAud, activityAudioSettings,
         enabledLevels: { facile: document.getElementById('enable-f').checked, difficile: document.getElementById('enable-d').checked },
         levels: {
             facile: { type: typeF, consigne: document.getElementById('con-f').value || (hourraIsType(typeF) ? hourraDefaultConsigne(typeF,'facile') : ''), items: exportItemsF, readEachSentence: document.getElementById('read-step-f') ? document.getElementById('read-step-f').checked : true },
@@ -3759,7 +3784,7 @@ function hourraRenderStep(stage,pool) {
     const type=getCurrentType(),d=hourraLevelData(),it=(d.items||[])[curStep];
     stage.classList.add('hourra-stage');pool.innerHTML='';hourraBusy=false;hourraSelectedToken='';
     const progress=hourraIsBoard()?'' : `<span class="hourra-progress">${curStep+1} / ${items.length}</span>`;
-    const play=it?.text?`<button type="button" class="hourra-audio" onclick="hourraPlayAudio()">▶ ÉCOUTE</button>`:'';
+    const play=activityAudioButton(activityAudioStep(),'hourra-audio');
     let html='';
     if(type==='loto_directions'){
         if(!it){stage.innerHTML='<p>Apri il Costruttore Hourra e inserisci gli item.</p>';return;}
@@ -3809,7 +3834,7 @@ function hourraRenderStep(stage,pool) {
             }).join('')}</div><button type="button" class="hourra-verify" onclick="hourraVerifyTimeline()">VÉRIFIER</button>`;
         }else{
             if(!it){stage.innerHTML='<p>Ajoute des questions dans le constructeur.</p>';return;}
-            html=`<div class="hourra-toolbar">${progress}</div><div class="hourra-timeline-question">${hourraImage(it.imageKey,'Image de la question','hourra-timeline-main-image')}</div><div class="hourra-phrase-options">${(it.options||[]).map((opt,i)=>`<button class="hourra-answer" type="button" onclick="hourraSelectAnswer(${i},this)">${hourraEsc(opt)}</button>`).join('')}</div>`;
+            html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-timeline-question">${hourraImage(it.imageKey,'Image de la question','hourra-timeline-main-image')}</div><div class="hourra-phrase-options">${(it.options||[]).map((opt,i)=>`<button class="hourra-answer" type="button" onclick="hourraSelectAnswer(${i},this)">${hourraEsc(opt)}</button>`).join('')}</div>`;
         }
     }
     stage.innerHTML=`<div class="hourra-activity hourra-${type} hourra-${curLvl}">${html}<p id="hourra-feedback" class="hourra-feedback" aria-live="polite"></p></div>`;
@@ -3911,6 +3936,7 @@ function hourraOpenBuilder(level) {
 }
 function hourraCloseBuilder() {
     document.getElementById('hourra-modal')?.classList.add('hidden');
+    refreshActivityAudioPanels();
     if(curLvl===hourraEditorLevel && getCurrentType()===hourraEditorType)startGame();
 }
 function hourraUpdate(group,index,field,value) {
@@ -4014,3 +4040,156 @@ function hourraGoStep(direction){const i=curStep+direction;if(hourraIsType(getCu
         if (main) new ResizeObserver(scheduleDressingFit).observe(main);
     }
 })();
+
+// v46: shared audio configuration, independent by level, activity and item.
+let activityAudioSettings = {};
+const activityAudioSelection = {};
+function activityAudioType(level) {
+    return isPlayerMode() ? GAME_CONFIG.levels?.[level]?.type : document.getElementById('type-'+(level==='facile'?'f':'d'))?.value;
+}
+function activityAudioRawItems(level) {
+    if (isPlayerMode()) return GAME_CONFIG.levels?.[level]?.items || [];
+    const el = document.getElementById('items-list-'+(level==='facile'?'f':'d'));
+    return String(el?.value.trim() || el?.placeholder || '').split(';').map(x=>x.trim()).filter(Boolean);
+}
+function activityAudioHash(text) {
+    let h=2166136261;
+    for (const c of String(text)) {h^=c.codePointAt(0);h=Math.imul(h,16777619);}
+    return (h>>>0).toString(36);
+}
+function activityAudioFile(key) { return key ? (isPlayerMode() ? GAME_CONFIG.audio?.[key] : dbAud[key]) : ''; }
+function activityAudioDescriptors(level=curLvl,type=activityAudioType(level)) {
+    if (!type) return [];
+    const prefix=`activity_${level}_${type}_`;
+    const raw=activityAudioRawItems(level);
+    const suffix=level==='facile'?'f':'d';
+    const read=isPlayerMode()?GAME_CONFIG.levels?.[level]?.readEachSentence!==false:document.getElementById('read-step-'+suffix)?.checked!==false;
+    const data=type==='phrase_rebus'?getPhraseLevelData(level):null;
+    const full={key:prefix+'full',label:'Testo completo / audio generale',text:'',defaultMode:'none',full:true};
+    let rows=[];
+    if(type==='phrase_rebus') {
+        if(data.layout==='multi') {
+            full.key=data.multiAudioKey||phraseMultiAudioKey(level);
+            full.text=phraseBuildCompleteText(data);
+            full.defaultMode=(data.showFullAudio??!!activityAudioFile(full.key))?(activityAudioFile(full.key)?'file':'tts'):'none';
+            rows=phraseMultiRows(data,level).map(r=>({key:r.key,label:`Blocco ${r.blockIndex+1} · Item ${r.label}`,text:r.text,row:true,defaultMode:phraseRowAudioMode(data,r.key)}));
+        } else {
+            rows=(data.items||[]).map((it,i)=>({key:it.audioKey||`phrase_${level}_${it.id}_audio`,label:`Item ${i+1}`,text:phraseCompletedSentence(it),defaultMode:activityAudioFile(it.audioKey)?'file':data.mode==='image'?'tts':'none',step:i}));
+            full.text=rows.map(r=>r.text).join('\n');
+        }
+    } else if(type==='dressing') {
+        full.key='dressing_full_audio_'+suffix;
+        full.text=getDressingReadingText(level);
+        full.defaultMode=activityAudioFile(full.key)?'file':full.text?'tts':'none';
+    } else if(hourraIsType(type)) {
+        const d=hourraLevelData(type,level);
+        if(!hourraIsBoard(type,level)) {
+            rows=(d.items||[]).map((it,i)=>({key:it.audioKey||prefix+'item_'+activityAudioHash(it.id||i),label:`Item ${i+1}`,text:String(it.text||''),defaultMode:activityAudioFile(it.audioKey)?'file':it.text?'tts':'none',step:i}));
+            full.text=rows.map(r=>r.text).filter(Boolean).join('\n');
+        }
+    } else if(type==='crossword') {
+        full.text=(cwClues||[]).map(c=>String(c.clue||c.definition||'').trim()).filter(Boolean).join('\n');
+    } else if(type==='domino') {
+        full.text=raw.join('. '); full.defaultMode=read?'tts':'none';
+        full.legacyKey=raw[0]?raw[0]+'_audio':'';
+        if(read&&activityAudioFile(full.legacyKey))full.defaultMode='file';
+    } else if(type==='autocollantes') {
+        // All boards are presented together: one optional reading for the activity.
+        full.text='';
+        const keys=Object.keys(autocollantesData[level]||{});
+        full.legacyKey=keys[0]?keys[0]+'_audio':'';
+        if(read&&activityAudioFile(full.legacyKey))full.defaultMode='file';
+    } else {
+        const seen={};
+        rows=raw.map((word,i)=>{
+            const hash=activityAudioHash(word), n=seen[hash]=(seen[hash]||0)+1;
+            const text=type==='sentence_ordering'?word.split('/').map(x=>x.trim()).join(' '):type==='rebus'?String(rebusData[word]||word).replace(/[{}]/g,''):type==='anagramme'?word.replace(/\s*(['’])\s*/g,'$1'):word;
+            const legacyKey=word+'_audio';
+            return {key:prefix+'item_'+hash+'_'+n,legacyKey,label:`Item ${i+1}`,text,defaultMode:read?(activityAudioFile(legacyKey)?'file':'tts'):'none',step:i};
+        });
+        full.text=rows.map(r=>r.text).join('\n');
+    }
+    return [full,...rows];
+}
+function activityAudioResolved(d,level=curLvl,type=activityAudioType(level)) {
+    if(!d)return {mode:'none',text:'',src:''};
+    const all=isPlayerMode()?GAME_CONFIG.activityAudioSettings||{}:activityAudioSettings;
+    const cfg=all[d.key]||{};
+    const phrase=type==='phrase_rebus'?getPhraseLevelData(level):null;
+    const mode=d.row?phraseRowAudioMode(phrase,d.key):(cfg.mode||d.defaultMode||'none');
+    const text=d.row?String(phrase.rowAudioText?.[d.key]||'').trim()||d.text:String(cfg.text||'').trim()||d.text;
+    const src=activityAudioFile(d.key)||(!cfg.noLegacy&&activityAudioFile(d.legacyKey))||'';
+    return {mode,text,src};
+}
+function activityAudioFind(level,key) {return activityAudioDescriptors(level).find(d=>d.key===key);}
+function activityAudioSetMode(level,key,mode) {
+    const d=activityAudioFind(level,key);if(!d||!['none','tts','file'].includes(mode))return;
+    phraseStopMultiPlayback();stopDressingAudio();
+    if(d.row) (getPhraseLevelData(level).rowAudioMode||={})[key]=mode;
+    else {const cfg=activityAudioSettings[key]||={};if(mode==='none'&&cfg.mode&&cfg.mode!=='none')cfg.lastMode=cfg.mode;cfg.mode=mode;}
+    if(d.full&&activityAudioType(level)==='phrase_rebus'&&getPhraseLevelData(level).layout==='multi')getPhraseLevelData(level).showFullAudio=mode!=='none';
+    renderActivityAudioPanel(level);
+    if(level===curLvl)loadStep(curStep);
+}
+function activityAudioSetAllItems(level,mode) {
+    if(!['none','tts'].includes(mode))return;
+    phraseStopMultiPlayback();stopDressingAudio();
+    for(const d of activityAudioDescriptors(level).slice(1)) {
+        if(d.row)(getPhraseLevelData(level).rowAudioMode||={})[d.key]=mode;
+        else (activityAudioSettings[d.key]||={}).mode=mode;
+    }
+    renderActivityAudioPanel(level);if(level===curLvl)loadStep(curStep);
+}
+function activityAudioSetText(level,key,text) {
+    const d=activityAudioFind(level,key);if(!d)return;
+    if(d.row)(getPhraseLevelData(level).rowAudioText||={})[key]=text;
+    else (activityAudioSettings[key]||={}).text=text;
+}
+function activityAudioRemove(level,key) {
+    const d=activityAudioFind(level,key);if(!d)return;
+    delete dbAud[key];
+    (activityAudioSettings[key]||={}).noLegacy=true;
+    activityAudioSetMode(level,key,'tts');
+}
+function activityAudioPick(level,key) {
+    if(!activityAudioFind(level,key))return;
+    pickAud(key);
+}
+function activityAudioPreview(level,key) {
+    const d=activityAudioFind(level,key);if(d)activityAudioPlay(d,level);
+}
+function activityAudioPlay(d,level=curLvl) {
+    const a=activityAudioResolved(d,level);
+    if(a.mode==='none')return;
+    if(a.mode==='file'&&!a.src){alert('Audio indisponible.');return;}
+    if(a.mode==='tts'&&!String(a.text||'').trim()){alert('Inserisci il testo da leggere nel configuratore.');return;}
+    stopDressingAudio();
+    if(hourraAudio){hourraAudio.pause();hourraAudio=null;}
+    playPhraseAudioSelection(d.key,a.mode==='file'?a.src:null,a.text);
+}
+function activityAudioPlayKey(key) {const d=activityAudioFind(curLvl,key);if(d)activityAudioPlay(d);}
+function activityAudioButton(d,klass='activity-audio-button') {
+    if(!d||activityAudioResolved(d).mode==='none')return '';
+    return `<button type="button" class="${klass}" data-phrase-row-audio="${phraseSafe(d.key)}" data-audio-label="${d.full?'le texte complet':'l’item'}" onclick="activityAudioPlayKey(this.dataset.phraseRowAudio)"><span class="phrase-audio-icon">▶</span> ÉCOUTE${d.full&&activityAudioDescriptors().length>1?' (texte)':''}</button>`;
+}
+function activityAudioStep(level=curLvl,idx=curStep) {return activityAudioDescriptors(level).find(d=>d.step===idx);}
+function activityAudioFull(level=curLvl) {return activityAudioDescriptors(level)[0];}
+function renderActivityAudioPanel(level) {
+    if(isPlayerMode())return;
+    const suffix=level==='facile'?'f':'d', host=document.getElementById('activity-audio-'+suffix);
+    if(!host)return;
+    const descriptors=activityAudioDescriptors(level), type=activityAudioType(level);
+    if(!descriptors.length){host.innerHTML='';return;}
+    // Do not replace a focused text editor while it is being typed into.
+    if(host.contains(document.activeElement)&&document.activeElement.matches('textarea'))return;
+    const rows=descriptors.slice(1);
+    const chosen=rows.find(d=>d.key===activityAudioSelection[level])||rows[0];
+    if(chosen)activityAudioSelection[level]=chosen.key;
+    const card=d=>{
+        const a=activityAudioResolved(d,level,type),key=phraseSafe(d.key);
+        const missing=a.mode==='file'&&!a.src;
+        return `<div class="activity-audio-card" data-audio-card="${key}"><strong>${phraseSafe(d.label)}</strong><label>Sorgente audio<select data-audio-mode="${key}" onchange="activityAudioSetMode('${level}',this.dataset.audioMode,this.value)"><option value="none" ${a.mode==='none'?'selected':''}>Nessuna lettura</option><option value="tts" ${a.mode==='tts'?'selected':''}>Sintetizzatore vocale (francese)</option><option value="file" ${a.mode==='file'?'selected':''}>File audio allegato</option></select></label><label>Testo da leggere (opzionale)<textarea rows="2" data-audio-text="${key}" oninput="activityAudioSetText('${level}',this.dataset.audioText,this.value)" placeholder="${phraseSafe(d.text||'Scrivi il testo da leggere')}">${phraseSafe(d.row?getPhraseLevelData(level).rowAudioText?.[d.key]||'':activityAudioSettings[d.key]?.text||'')}</textarea></label><div class="activity-audio-actions">${d.full&&type==='dressing'?`<button type="button" onclick="fillDressingReadingFromMapper('${level}')">Genera dal Mapper</button>`:''}<button type="button" data-audio-upload="${key}" onclick="activityAudioPick('${level}',this.dataset.audioUpload)">${a.src?'Sostituisci audio':'Carica audio'}</button><button type="button" data-phrase-row-audio="${key}" onclick="activityAudioPreview('${level}',this.dataset.phraseRowAudio)" ${a.mode==='none'||missing?'disabled':''}><span class="phrase-audio-icon">▶</span> Ascolta</button>${a.src?`<button type="button" data-audio-remove="${key}" onclick="activityAudioRemove('${level}',this.dataset.audioRemove)">Rimuovi</button>`:''}</div><small class="${missing?'activity-audio-warning':''}">${missing?'File audio da caricare':a.src?(a.mode==='file'?'File audio attivo':'File conservato, non utilizzato'):'Nessun file allegato'}</small></div>`;
+    };
+    host.innerHTML=card(descriptors[0])+(chosen?`<div class="activity-audio-actions"><button type="button" onclick="activityAudioSetAllItems('${level}','tts')">Sintetizzatore per tutti gli item</button><button type="button" onclick="activityAudioSetAllItems('${level}','none')">Disattiva tutti gli item</button></div><label class="activity-audio-item-label">Audio per singolo item (${rows.length})<select onchange="activityAudioSelection['${level}']=this.value;renderActivityAudioPanel('${level}')">${rows.map(d=>`<option value="${phraseSafe(d.key)}" ${d.key===chosen.key?'selected':''}>${phraseSafe(d.label+' — '+d.text.slice(0,65))}</option>`).join('')}</select></label>${card(chosen)}`:'<small>Attività a schermata unica: usa l’audio generale.</small>');
+}
+function refreshActivityAudioPanels(){if(!isPlayerMode()){renderActivityAudioPanel('facile');renderActivityAudioPanel('difficile');}}
