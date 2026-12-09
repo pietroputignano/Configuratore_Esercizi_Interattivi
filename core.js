@@ -4204,7 +4204,7 @@ function renderActivityAudioPanel(level) {
 function refreshActivityAudioPanels(){if(!isPlayerMode()){renderActivityAudioPanel('facile');renderActivityAudioPanel('difficile');}}
 
 
-/* v47 — Loto (Tombola), Facile: shared board, one or several characters per item. */
+/* v48 — Loto (Tombola), Facile: independent visible bank and required placements. */
 let lotoAdvanceTimer=null, lotoLayoutObserver=null, lotoSelected=-1;
 function lotoIsEasy(type=getCurrentType(),level=curLvl){return type==='loto_directions'&&level==='facile';}
 function lotoAssignments(it){
@@ -4246,29 +4246,35 @@ function lotoBoardMarkup(d,it,done,solution=false){
     }).join('');
     return `<div class="loto-board" style="--loto-cols:${Math.min(6,Math.max(1,(d.signs||[]).length))};--loto-rows:${Math.max(1,Math.ceil((d.signs||[]).length/6))}">${cards}</div>`;
 }
+// Bank indices refer to the common character list; saved progress still uses assignment indices.
+function lotoAvailable(d,it,done=lotoDone(it)){
+    const a=lotoAssignments(it);
+    return (d.tokens||[]).map((t,i)=>({t,i,assignment:a.findIndex(p=>p.token===t.id)}))
+        .filter(({assignment})=>(it?.lotoVisibility==='all'||assignment>=0)&&!done.includes(assignment));
+}
 function lotoGameMarkup(d,it){
     lotoSelected=-1;
-    const a=lotoAssignments(it),done=lotoDone(it);
-    const pending=a.map((p,i)=>({p,i})).filter(({i})=>!done.includes(i));
-    const bank=pending.map(({p,i})=>{
-        const t=d.tokens?.find(t=>t.id===p.token);
-        return `<button type="button" class="hourra-token loto-character" data-loto-token="${i}" aria-label="${hourraEsc(t?.label||'Personnage')}" aria-pressed="false" onclick="lotoChoose(${i})" onpointerdown="lotoPointer(event,${i})">${lotoCharacter(d,p.token,'loto-character-image')}</button>`;
+    const done=lotoDone(it),pending=lotoAvailable(d,it,done);
+    const bank=pending.map(({t,i})=>{
+        return `<button type="button" class="hourra-token loto-character" data-loto-token="${i}" aria-label="${hourraEsc(t.label||'Personnage')}" aria-pressed="false" onclick="lotoChoose(${i})" onpointerdown="lotoPointer(event,${i})" ${status[curStep]==='completed'?'disabled':''}>${lotoCharacter(d,t.id,'loto-character-image')}</button>`;
     }).join('');
     return `<div class="loto-layout"><div class="loto-bank" style="--loto-pending:${Math.max(1,pending.length)}">${bank||'<span class="loto-complete-mark" aria-label="Terminé">✓</span>'}</div>${lotoBoardMarkup(d,it,done)}</div>`;
 }
 function lotoChoose(i){
-    const it=hourraLevelData().items?.[curStep];
-    if(!lotoIsEasy()||hourraBusy||status[curStep]==='completed'||!lotoAssignments(it)[i]||lotoDone(it).includes(i))return;
+    const d=hourraLevelData(),it=d.items?.[curStep];
+    if(!lotoIsEasy()||hourraBusy||status[curStep]==='completed'||!lotoAvailable(d,it).some(p=>p.i===i))return;
     lotoSelected=i;
     document.querySelectorAll('.loto-character').forEach(el=>{const selected=Number(el.dataset.lotoToken)===i;el.classList.toggle('hourra-selected',selected);el.setAttribute('aria-pressed',String(selected));});
 }
 function lotoDrop(sign,el){
     if(!lotoIsEasy()||hourraBusy||status[curStep]==='completed'||lotoSelected<0)return;
-    const d=hourraLevelData(),it=d.items?.[curStep],a=lotoAssignments(it),i=lotoSelected,done=lotoDone(it);
-    if(!a[i]||done.includes(i))return;
+    const d=hourraLevelData(),it=d.items?.[curStep],a=lotoAssignments(it),done=lotoDone(it);
+    const chosen=lotoAvailable(d,it,done).find(p=>p.i===lotoSelected);
+    if(!chosen)return;
+    const i=chosen.assignment;
     lotoSelected=-1;
     document.querySelectorAll('.loto-character').forEach(b=>{b.classList.remove('hourra-selected');b.setAttribute('aria-pressed','false');});
-    if(Number(a[i].sign)!==Number(sign)) {hourraFeedback(false,el);hourraRecordError();return;}
+    if(i<0||Number(a[i].sign)!==Number(sign)) {hourraFeedback(false,el);hourraRecordError();return;}
     done.push(i);(hourraBoardState.loto||={})[String(curStep)]=done;
     const layout=document.querySelector('.loto-layout');
     if(layout){layout.outerHTML=lotoGameMarkup(d,it);lotoFitLayout(document.getElementById('main-content'));}
@@ -4279,6 +4285,7 @@ function lotoPointer(event,i){
     if(event.pointerType==='mouse'&&event.button!==0)return;
     if(hourraBusy||status[curStep]==='completed')return;
     lotoChoose(i);
+    if(lotoSelected!==i)return;
     const source=event.currentTarget, x=event.clientX,y=event.clientY,pid=event.pointerId,step=curStep;
     let ghost=null;
     function move(e){
@@ -4319,14 +4326,14 @@ function lotoSolutionMarkup(d,index){
 }
 function lotoSolutionStep(i){const host=document.getElementById('loto-solutions-board');if(host)host.innerHTML=lotoSolutionMarkup(hourraLevelData(),i);}
 function lotoBuilderBoard(d){
-    return '<p class="hourra-editor-note">Il tabellone è comune a tutti gli item del livello Facile. Carica le immagini e i personaggi; per ogni item scegli uno o più personaggi e le caselle corrette.</p>'+['signs','tokens'].map(group=>{
+    return '<p class="hourra-editor-note">Il tabellone è comune a tutti gli item del livello Facile. Carica le immagini e i personaggi; per ogni item scegli quali personaggi mostrare e, separatamente, quali devono essere collocati nelle caselle corrette.</p>'+['signs','tokens'].map(group=>{
         const isSign=group==='signs',name=isSign?'immagine':'personaggio';
         return `<h4>${isSign?'Immagini del tabellone':'Personaggi da trascinare'} (${d[group]?.length||0})</h4><div class="hourra-editor-media-grid">${(d[group]||[]).map((v,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(v.imageKey,v.label)}${hourraInput('Nome '+name,group,i,'label',v.label,'onchange="hourraRenderBuilder()"')}<button type="button" class="loto-editor-delete" onclick="lotoRemoveMedia('${group}',${i})">Elimina ${name}</button></div>`).join('')}</div><button type="button" class="hourra-editor-add" onclick="lotoAddMedia('${group}')">+ Aggiungi ${name}</button>`;
     }).join('');
 }
 function lotoBuilderItem(d,it,i){
     const multi=it.lotoMode==='multi',a=lotoAssignments(it);
-    return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio item',true)}<div class="loto-editor-assignments"><label class="hourra-editor-field"><span>Modalità item</span><select onchange="lotoSetMode(${i},this.value)"><option value="single" ${!multi?'selected':''}>Un personaggio</option><option value="multi" ${multi?'selected':''}>Più personaggi</option></select></label>${a.map((p,j)=>`<div class="loto-editor-assignment"><label class="hourra-editor-field"><span>Personaggio ${j+1}</span><select onchange="lotoUpdateAssignment(${i},${j},'token',this.value)">${(d.tokens||[]).map(t=>`<option value="${hourraEsc(t.id)}" ${t.id===p.token?'selected':''} ${a.some((q,k)=>k!==j&&q.token===t.id)?'disabled':''}>${hourraEsc(t.label)}</option>`).join('')}</select></label><label class="hourra-editor-field"><span>Casella corretta</span><select onchange="lotoUpdateAssignment(${i},${j},'sign',this.value)">${(d.signs||[]).map((v,k)=>`<option value="${k}" ${Number(p.sign)===k?'selected':''}>${hourraEsc(v.label)}</option>`).join('')}</select></label>${multi&&a.length>1?`<button type="button" class="loto-editor-delete" onclick="lotoRemoveAssignment(${i},${j})" aria-label="Elimina associazione">✕</button>`:''}</div>`).join('')}${multi?`<button type="button" class="hourra-editor-add" onclick="lotoAddAssignment(${i})" ${a.length>=(d.tokens||[]).length?'disabled':''}>+ Aggiungi personaggio allo step</button>`:''}</div>`;
+    return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio item',true)}<div class="loto-editor-assignments"><label class="hourra-editor-field"><span>Personaggi visibili</span><select onchange="lotoSetVisibility(${i},this.value)"><option value="required" ${it.lotoVisibility!=='all'?'selected':''}>Solo quelli richiesti (uno o più)</option><option value="all" ${it.lotoVisibility==='all'?'selected':''}>Tutti i personaggi</option></select></label><p class="hourra-editor-note">Con tutti i personaggi visibili, quelli non associati sono distrattori e non devono essere trascinati.</p><label class="hourra-editor-field"><span>Risposte richieste</span><select onchange="lotoSetMode(${i},this.value)"><option value="single" ${!multi?'selected':''}>Un personaggio</option><option value="multi" ${multi?'selected':''}>Più personaggi</option></select></label>${a.map((p,j)=>`<div class="loto-editor-assignment"><label class="hourra-editor-field"><span>Personaggio corretto ${j+1}</span><select onchange="lotoUpdateAssignment(${i},${j},'token',this.value)">${(d.tokens||[]).map(t=>`<option value="${hourraEsc(t.id)}" ${t.id===p.token?'selected':''} ${a.some((q,k)=>k!==j&&q.token===t.id)?'disabled':''}>${hourraEsc(t.label)}</option>`).join('')}</select></label><label class="hourra-editor-field"><span>Casella corretta</span><select onchange="lotoUpdateAssignment(${i},${j},'sign',this.value)">${(d.signs||[]).map((v,k)=>`<option value="${k}" ${Number(p.sign)===k?'selected':''}>${hourraEsc(v.label)}</option>`).join('')}</select></label>${multi&&a.length>1?`<button type="button" class="loto-editor-delete" onclick="lotoRemoveAssignment(${i},${j})" aria-label="Elimina associazione">✕</button>`:''}</div>`).join('')}${multi?`<button type="button" class="hourra-editor-add" onclick="lotoAddAssignment(${i})" ${a.length>=(d.tokens||[]).length?'disabled':''}>+ Aggiungi risposta richiesta</button>`:''}</div>`;
 }
 function lotoEditorData(){return hourraLevelData('loto_directions','facile');}
 function lotoAddMedia(group){
@@ -4341,11 +4348,12 @@ function lotoRemoveMedia(group,i){
     d[group].splice(i,1);if(group==='signs')all.forEach(p=>{if(Number(p.sign)>i)p.sign=Number(p.sign)-1;});
     hourraRenderBuilder();
 }
+function lotoSetVisibility(i,value){const it=lotoEditorData().items[i];if(it)it.lotoVisibility=value==='all'?'all':'required';hourraRenderBuilder();}
 function lotoSetMode(i,mode){
     const d=lotoEditorData(),it=d.items[i],a=lotoEnsureAssignments(it);it.lotoMode=mode;
     if(mode==='multi'&&a.length<2){const next=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(next)a.push({token:next.id,sign:0});}
     hourraRenderBuilder();
 }
-function lotoUpdateAssignment(i,j,field,value){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a[j])a[j][field]=field==='sign'?Number(value):value;if(field==='token')hourraRenderBuilder();}
+function lotoUpdateAssignment(i,j,field,value){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a[j]){if(field==='token'){const other=a.findIndex((p,k)=>k!==j&&p.token===value);if(other>=0)a[other].token=a[j].token;}a[j][field]=field==='sign'?Number(value):value;}if(field==='token')hourraRenderBuilder();}
 function lotoAddAssignment(i){const d=lotoEditorData(),a=lotoEnsureAssignments(d.items[i]),t=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(t){a.push({token:t.id,sign:0});hourraRenderBuilder();}}
 function lotoRemoveAssignment(i,j){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a.length>1){a.splice(j,1);hourraRenderBuilder();}}
