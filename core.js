@@ -7,7 +7,7 @@ const types = [
     {id: 'rebus', n: 'Texte à trous (Rebus)'},
     {id: 'crossword', n: 'Mots Croisés (Cruciverba)'},
     {id: 'phrase_rebus', n: 'Phrase-rébus (Glisser-déposer)'},
-    {id: 'loto_directions', n: 'Hourra 3 — Le loto des directions'},
+    {id: 'loto_directions', n: 'Loto (Tombola)'},
     {id: 'hourra_tense', n: 'Hourra 3 — Présent / Futur'},
     {id: 'hourra_memory', n: 'Hourra 3 — Le memory des maux'},
     {id: 'hourra_timeline', n: 'Hourra 3 — Ligne du temps'}
@@ -522,7 +522,7 @@ function toggleToolBtns(l) {
     const rBtn = document.getElementById('btn-rebus-' + l); if(rBtn) rBtn.classList.toggle('hidden', type !== 'rebus'); 
     const aBtn = document.getElementById('btn-auto-' + l); if(aBtn) aBtn.classList.toggle('hidden', type !== 'autocollantes');
     const pBtn = document.getElementById('btn-phrase-' + l); if(pBtn) pBtn.classList.toggle('hidden', type !== 'phrase_rebus');
-    const hBtn = document.getElementById('btn-hourra-' + l); if(hBtn) hBtn.classList.toggle('hidden', !hourraIsType(type));
+    const hBtn = document.getElementById('btn-hourra-' + l); if(hBtn) { hBtn.classList.toggle('hidden', !hourraIsType(type)); hBtn.textContent=type==='loto_directions'?'🧩 Costruttore Loto':'🧩 Costruttore Hourra'; }
     const dressBox = document.getElementById('dressing-reading-' + l); if(dressBox) dressBox.classList.toggle('hidden', type !== 'dressing');
     const instruction=document.getElementById('con-'+l);
     if(instruction) {
@@ -1478,7 +1478,7 @@ function startGame(freshAttempt = false) {
             if (Array.isArray(saved.status) && saved.status.length === status.length) status = saved.status.slice();
             if (Array.isArray(saved.errorTracker)) errorTracker = saved.errorTracker.slice();
             if (Number.isInteger(saved.step)) initialStep = Math.max(0, Math.min(saved.step, Math.max(0, items.length - 1)));
-            if(hourraIsType(type) && hourraIsBoard(type,curLvl) && saved.hourraBoard) {
+            if(hourraIsType(type) && (hourraIsBoard(type,curLvl)||lotoIsEasy(type,curLvl)) && saved.hourraBoard) {
                 hourraBoardState=saved.hourraBoard;
                 if(type==='hourra_memory') {hourraBoardState.open=[];hourraBoardState.locked=false;}
             }
@@ -1734,6 +1734,7 @@ function calculateScore(type) {
 }
 
 function showEndScreen() {
+    clearTimeout(lotoAdvanceTimer);lotoAdvanceTimer=null;
     phraseStopMultiPlayback();
     stopDressingAudio();
     destroyActiveSortables();
@@ -2318,6 +2319,8 @@ function updateCrosswordGridSize() {
 }
 
 function loadStep(idx) {
+    clearTimeout(lotoAdvanceTimer);lotoAdvanceTimer=null;
+    lotoLayoutObserver?.disconnect();lotoLayoutObserver=null;
     clearTimeout(phraseMultiFinishTimer);
     phraseMultiFinishTimer = null;
     phraseStopMultiPlayback();
@@ -2327,7 +2330,7 @@ function loadStep(idx) {
     curStep = idx; renderNav();
     refreshActivityAudioPanels();
     if (isPlayerMode() && window.BSMART_SCORM) {
-        window.BSMART_SCORM.saveState({ level: curLvl, step: curStep, status: status, errorTracker: errorTracker });
+        window.BSMART_SCORM.saveState({ level: curLvl, step: curStep, status: status, errorTracker: errorTracker, ...(lotoIsEasy()?{hourraBoard:hourraBoardState}:{}) });
     }
     const stage = document.getElementById('main-content'); const pool = document.getElementById('pool');
     const type = getCurrentType();
@@ -3394,6 +3397,7 @@ async function exportToZIP() {
 
     for (const [level,type,suffix] of [['facile',typeF,'f'],['difficile',typeD,'d']]) {
         if(!document.getElementById('enable-'+suffix)?.checked)continue;
+        if(lotoIsEasy(type,level)){const problem=lotoValidate(hourraLevelData(type,level));if(problem){alert('Loto — '+problem);return;}}
         for(const d of activityAudioDescriptors(level,type)) {
             const a=activityAudioResolved(d,level,type);
             if(a.mode==='file'&&!a.src){alert(`${level} — ${d.label}: carica il file audio oppure scegli il sintetizzatore.`);return;}
@@ -3708,7 +3712,7 @@ function hourraPlayAudio() {
 }
 function hourraSaveProgress() {
     if(isPlayerMode() && window.BSMART_SCORM) window.BSMART_SCORM.saveState({level:curLvl,step:curStep,status,errorTracker,
-        hourraBoard:hourraIsBoard()?JSON.parse(JSON.stringify(hourraBoardState)):null});
+        hourraBoard:(hourraIsBoard()||lotoIsEasy())?JSON.parse(JSON.stringify(hourraBoardState)):null});
 }
 function hourraRecordError() {
     errorTracker[Math.min(curStep,errorTracker.length-1)]=(errorTracker[Math.min(curStep,errorTracker.length-1)]||0)+1;
@@ -3718,13 +3722,14 @@ function hourraCorrectStep() {
     if(status[curStep]==='completed')return;
     hourraBusy=true;status[curStep]='completed';playSound('global_ok');renderNav();hourraSaveProgress();
     document.querySelectorAll('.hourra-answer,.hourra-sign,.hourra-token,.hourra-card').forEach(el=>el.disabled=true);
-    setTimeout(()=>{
+    const advance=()=>{
         hourraBusy=false;
         if(!hourraIsType(getCurrentType()))return;
         const next=status.findIndex((s,i)=>s!=='completed' && i>curStep);
         const earlier=status.findIndex(s=>s!=='completed');
         if(next>=0)loadStep(next);else if(earlier>=0)loadStep(earlier);else showEndScreen();
-    },850);
+    };
+    if(lotoIsEasy())lotoAdvanceTimer=setTimeout(advance,850);else setTimeout(advance,850);
 }
 function hourraCompleteBoard() {
     if(status[0]==='completed')return;
@@ -3789,9 +3794,7 @@ function hourraRenderStep(stage,pool) {
     if(type==='loto_directions'){
         if(!it){stage.innerHTML='<p>Apri il Costruttore Hourra e inserisci gli item.</p>';return;}
         if(curLvl==='facile'){
-            const tokens=(d.tokens||[]).map(t=>`<button type="button" class="hourra-token" data-token="${hourraEsc(t.id)}" onclick="hourraChooseToken('${hourraEsc(t.id)}')" onpointerdown="hourraTokenPointer(event,'${hourraEsc(t.id)}')">${hourraImage(t.imageKey,t.label,'hourra-token-image')}<span>${hourraEsc(t.label)}</span></button>`).join('');
-            const signs=(d.signs||[]).map((s,i)=>`<button type="button" class="hourra-sign" data-sign="${i}" onclick="hourraDropToken(${i},this)">${hourraImage(s.imageKey,s.label,'hourra-sign-image')}<small>${hourraEsc(s.label)}</small><span class="hourra-drop-label">Dépose ici</span></button>`).join('');
-            html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-loto-layout"><div class="hourra-token-bank">${tokens}</div><div class="hourra-sign-grid">${signs}</div></div>`;
+            html=`<div class="hourra-toolbar">${play}${progress}</div>${lotoGameMarkup(d,it)}`;
         }else{
             const sign=d.signs?.[Number(it.sign)],tok=d.tokens?.find(t=>t.id===it.token);
             const all=[...new Set([it.answer,...(d.labels||[]),...(d.items||[]).map(x=>x.answer)].map(x=>String(x||'').trim()).filter(Boolean))];
@@ -3838,6 +3841,7 @@ function hourraRenderStep(stage,pool) {
         }
     }
     stage.innerHTML=`<div class="hourra-activity hourra-${type} hourra-${curLvl}">${html}<p id="hourra-feedback" class="hourra-feedback" aria-live="polite"></p></div>`;
+    if(lotoIsEasy())lotoFitLayout(stage);
     if(type==='hourra_tense'&&curLvl==='difficile'&&hourraBoardState.selected){
         stage.querySelector(`.hourra-pair-left[data-id="${CSS.escape(hourraBoardState.selected)}"]`)?.classList.add('hourra-selected');
     }
@@ -3916,6 +3920,7 @@ function hourraVerifyTimeline() {
 function hourraSolutions(type=getCurrentType(),level=curLvl) {
     const d=hourraLevelData(type,level);
     const line=(label,visual='')=>`<div class="hourra-solution-row">${visual}<span>${hourraEsc(label)}</span></div>`;
+    if(lotoIsEasy(type,level))return `<div class="loto-solutions-board" id="loto-solutions-board">${lotoSolutionMarkup(d,0)}</div>`;
     if(type==='loto_directions')return (d.items||[]).map(it=>{
         const sign=d.signs?.[Number(it.sign)],token=d.tokens?.find(t=>t.id===it.token);
         return line(level==='facile'?it.text:it.answer,`${hourraImage(token?.imageKey,token?.label,'hourra-solution-image')}${hourraImage(sign?.imageKey,sign?.label,'hourra-solution-image')}`);
@@ -3952,7 +3957,7 @@ function hourraAdd(group) {
     const id=`h${Date.now()}_${n}`;
     const type=hourraEditorType,level=hourraEditorLevel;
     let row={id,text:'',imageKey:`hourra_${type}_${level}_${id}`,audioKey:`hourra_${type}_${level}_${id}_audio`};
-    if(type==='loto_directions')Object.assign(row,{sign:0,token:'solo',answer:''});
+    if(type==='loto_directions')Object.assign(row,{sign:0,token:level==='facile'?(d.tokens?.[0]?.id||''):'solo',answer:''});
     if(type==='hourra_tense'&&level==='facile')row.answer='present';
     if(group==='pairs')row={id,left:'',right:'',text:'',imageKey:`hourra_${type}_${id}`};
     if(type==='hourra_timeline'&&level==='difficile')Object.assign(row,{options:['','',''],correct:0});
@@ -3973,11 +3978,13 @@ function hourraAssetEditor(key,label,audio=false) {
 function hourraRowHeader(group,i,label) {return `<div class="hourra-editor-row-head"><b>${hourraEsc(label)} ${i+1}</b><div><button onclick="hourraMove('${group}',${i},-1)" title="Sposta sopra">↑</button><button onclick="hourraMove('${group}',${i},1)" title="Sposta sotto">↓</button><button onclick="hourraRemove('${group}',${i})" title="Elimina">✕</button></div></div>`;}
 function hourraRenderBuilder() {
     const type=hourraEditorType,level=hourraEditorLevel,d=hourraLevelData(type,level);
-    const title={loto_directions:'Le loto des directions',hourra_tense:'Qu’est-ce qu’on va faire aujourd’hui ?',
+    const title={loto_directions:'Loto (Tombola)',hourra_tense:'Qu’est-ce qu’on va faire aujourd’hui ?',
         hourra_memory:'Le memory des maux',hourra_timeline:'Qu’est-ce qui s’est passé ?'}[type]||type;
     document.getElementById('hourra-builder-title').textContent=`${title} — ${level.toUpperCase()}`;
     let html='<p class="hourra-editor-note">I testi del documento sono precaricati. Carica i visual editoriali e, se disponibili, gli audio registrati. In mancanza di audio per un item viene utilizzata la voce francese del browser.</p>';
-    if(type==='loto_directions'){
+    if(lotoIsEasy(type,level)){
+        html=lotoBuilderBoard(d);
+    }else if(type==='loto_directions'){
         html+='<h4>Pannelli di segnalazione (7)</h4><div class="hourra-editor-media-grid">'+(d.signs||[]).map((s,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(s.imageKey,s.label)}${hourraInput('Nome pannello','signs',i,'label',s.label)}</div>`).join('')+'</div>';
         html+='<h4>Gettoni</h4><div class="hourra-editor-media-grid">'+(d.tokens||[]).map((t,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(t.imageKey,t.label)}${hourraInput('Etichetta','tokens',i,'label',t.label)}</div>`).join('')+'</div>';
         if(level==='difficile')html+=`<h4>Etichette disponibili (una per riga)</h4><textarea class="hourra-editor-labels" oninput="hourraUpdateLabels(this.value)">${hourraEsc((d.labels||[]).join('\n'))}</textarea>`;
@@ -3988,7 +3995,9 @@ function hourraRenderBuilder() {
     html+=`<h4>${group==='pairs'?'Coppie':group==='events'?'Eventi in ordine cronologico':'Item'} (${d[group]?.length||0})</h4><div class="hourra-editor-rows">`;
     (d[group]||[]).forEach((it,i)=>{
         html+=`<div class="hourra-editor-item">${hourraRowHeader(group,i,group==='pairs'?'Coppia':group==='events'?'Evento':'Item')}<div class="hourra-editor-item-grid">`;
-        if(type==='loto_directions'){
+        if(lotoIsEasy(type,level)){
+            html+=lotoBuilderItem(d,it,i);
+        }else if(type==='loto_directions'){
             html+=hourraInput('Testo / audio',group,i,'text',it.text);
             html+=hourraSelect('Pannello corretto',group,i,'sign',(d.signs||[]).map((s,j)=>[j,s.label]),it.sign);
             html+=hourraSelect('Gettone',group,i,'token',(d.tokens||[]).map(t=>[t.id,t.label]),it.token);
@@ -4193,3 +4202,150 @@ function renderActivityAudioPanel(level) {
     host.innerHTML=card(descriptors[0])+(chosen?`<div class="activity-audio-actions"><button type="button" onclick="activityAudioSetAllItems('${level}','tts')">Sintetizzatore per tutti gli item</button><button type="button" onclick="activityAudioSetAllItems('${level}','none')">Disattiva tutti gli item</button></div><label class="activity-audio-item-label">Audio per singolo item (${rows.length})<select onchange="activityAudioSelection['${level}']=this.value;renderActivityAudioPanel('${level}')">${rows.map(d=>`<option value="${phraseSafe(d.key)}" ${d.key===chosen.key?'selected':''}>${phraseSafe(d.label+' — '+d.text.slice(0,65))}</option>`).join('')}</select></label>${card(chosen)}`:'<small>Attività a schermata unica: usa l’audio generale.</small>');
 }
 function refreshActivityAudioPanels(){if(!isPlayerMode()){renderActivityAudioPanel('facile');renderActivityAudioPanel('difficile');}}
+
+
+/* v47 — Loto (Tombola), Facile: shared board, one or several characters per item. */
+let lotoAdvanceTimer=null, lotoLayoutObserver=null, lotoSelected=-1;
+function lotoIsEasy(type=getCurrentType(),level=curLvl){return type==='loto_directions'&&level==='facile';}
+function lotoAssignments(it){
+    if(!it)return [];
+    const a=Array.isArray(it.placements)&&it.placements.length?it.placements:[{token:it.token,sign:Number(it.sign)}];
+    return it.lotoMode==='multi'?a:a.slice(0,1);
+}
+function lotoEnsureAssignments(it){
+    if(!Array.isArray(it.placements)||!it.placements.length)it.placements=[{token:it.token||'',sign:Number(it.sign)||0}];
+    return it.placements;
+}
+function lotoValidate(d){
+    if(!d.signs?.length||!d.tokens?.length||!d.items?.length)return 'Inserisci almeno un’immagine, un personaggio e un item.';
+    for(let i=0;i<d.items.length;i++){
+        const it=d.items[i],a=lotoAssignments(it);
+        if(!a.length||a.some(p=>!d.tokens.some(t=>t.id===p.token)||!Number.isInteger(Number(p.sign))||Number(p.sign)<0||Number(p.sign)>=d.signs.length))return `Item ${i+1}: associa ogni personaggio a una casella valida.`;
+        if(new Set(a.map(p=>p.token)).size!==a.length)return `Item ${i+1}: scegli personaggi distinti.`;
+        if(it.lotoMode==='multi'&&a.length<2)return `Item ${i+1}: aggiungi almeno due personaggi o scegli la modalità singola.`;
+    }
+    return '';
+}
+function lotoDone(it){
+    const a=lotoAssignments(it);
+    if(status[curStep]==='completed')return a.map((_,i)=>i);
+    return (hourraBoardState.loto?.[String(curStep)]||[]).filter(i=>Number.isInteger(i)&&i>=0&&i<a.length);
+}
+function lotoCharacter(d,id,klass){
+    const t=d.tokens?.find(t=>t.id===id);
+    return hourraImage(t?.imageKey,t?.label||'Personnage',klass);
+}
+function lotoBoardMarkup(d,it,done,solution=false){
+    const a=lotoAssignments(it);
+    const cards=(d.signs||[]).map((s,i)=>{
+        const placed=done.filter(j=>Number(a[j]?.sign)===i);
+        const inside=placed.map(j=>`<div class="loto-placed-character">${lotoCharacter(d,a[j].token,'loto-placed-image')}</div>`).join('');
+        const cls=`loto-drop${placed.length?' hourra-right':''}`;
+        const drop=solution?`<div class="${cls}">${inside}</div>`:`<button type="button" class="${cls}" data-loto-sign="${i}" aria-label="Placer sous ${hourraEsc(s.label||i+1)}" onclick="lotoDrop(${i},this)" ${status[curStep]==='completed'?'disabled':''}>${inside}</button>`;
+        return `<div class="loto-card"><div class="loto-visual">${hourraImage(s.imageKey,s.label,'loto-board-image')}</div>${drop}</div>`;
+    }).join('');
+    return `<div class="loto-board" style="--loto-cols:${Math.min(6,Math.max(1,(d.signs||[]).length))};--loto-rows:${Math.max(1,Math.ceil((d.signs||[]).length/6))}">${cards}</div>`;
+}
+function lotoGameMarkup(d,it){
+    lotoSelected=-1;
+    const a=lotoAssignments(it),done=lotoDone(it);
+    const pending=a.map((p,i)=>({p,i})).filter(({i})=>!done.includes(i));
+    const bank=pending.map(({p,i})=>{
+        const t=d.tokens?.find(t=>t.id===p.token);
+        return `<button type="button" class="hourra-token loto-character" data-loto-token="${i}" aria-label="${hourraEsc(t?.label||'Personnage')}" aria-pressed="false" onclick="lotoChoose(${i})" onpointerdown="lotoPointer(event,${i})">${lotoCharacter(d,p.token,'loto-character-image')}</button>`;
+    }).join('');
+    return `<div class="loto-layout"><div class="loto-bank" style="--loto-pending:${Math.max(1,pending.length)}">${bank||'<span class="loto-complete-mark" aria-label="Terminé">✓</span>'}</div>${lotoBoardMarkup(d,it,done)}</div>`;
+}
+function lotoChoose(i){
+    const it=hourraLevelData().items?.[curStep];
+    if(!lotoIsEasy()||hourraBusy||status[curStep]==='completed'||!lotoAssignments(it)[i]||lotoDone(it).includes(i))return;
+    lotoSelected=i;
+    document.querySelectorAll('.loto-character').forEach(el=>{const selected=Number(el.dataset.lotoToken)===i;el.classList.toggle('hourra-selected',selected);el.setAttribute('aria-pressed',String(selected));});
+}
+function lotoDrop(sign,el){
+    if(!lotoIsEasy()||hourraBusy||status[curStep]==='completed'||lotoSelected<0)return;
+    const d=hourraLevelData(),it=d.items?.[curStep],a=lotoAssignments(it),i=lotoSelected,done=lotoDone(it);
+    if(!a[i]||done.includes(i))return;
+    lotoSelected=-1;
+    document.querySelectorAll('.loto-character').forEach(b=>{b.classList.remove('hourra-selected');b.setAttribute('aria-pressed','false');});
+    if(Number(a[i].sign)!==Number(sign)) {hourraFeedback(false,el);hourraRecordError();return;}
+    done.push(i);(hourraBoardState.loto||={})[String(curStep)]=done;
+    const layout=document.querySelector('.loto-layout');
+    if(layout){layout.outerHTML=lotoGameMarkup(d,it);lotoFitLayout(document.getElementById('main-content'));}
+    hourraFeedback(true);hourraSaveProgress();
+    if(done.length===a.length){document.querySelectorAll('.loto-layout .loto-drop').forEach(b=>b.disabled=true);hourraCorrectStep();}else playSound('global_ok');
+}
+function lotoPointer(event,i){
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    if(hourraBusy||status[curStep]==='completed')return;
+    lotoChoose(i);
+    const source=event.currentTarget, x=event.clientX,y=event.clientY,pid=event.pointerId,step=curStep;
+    let ghost=null;
+    function move(e){
+        if(e.pointerId!==pid)return;
+        if(!ghost&&Math.hypot(e.clientX-x,e.clientY-y)>6){ghost=source.cloneNode(true);ghost.classList.add('loto-ghost');ghost.style.width=source.offsetWidth+'px';ghost.style.height=source.offsetHeight+'px';document.body.appendChild(ghost);}
+        if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';}
+    }
+    function cleanup(){window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);ghost?.remove();}
+    function up(e){if(e.pointerId!==pid)return;const dragged=!!ghost;cleanup();if(!dragged||step!==curStep||!source.isConnected)return;
+        const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.loto-drop[data-loto-sign]');
+        if(target)lotoDrop(Number(target.dataset.lotoSign),target);
+    }
+    function cancel(e){if(e.pointerId===pid)cleanup();}
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',cancel);
+}
+function lotoFitLayout(stage){
+    lotoLayoutObserver?.disconnect();
+    const layout=stage?.querySelector('.loto-layout'),board=layout?.querySelector('.loto-board');if(!board)return;
+    function fit(){
+        const n=board.children.length;if(!n)return;
+        const w=board.clientWidth,h=board.clientHeight;if(!w||!h)return;
+        const max=Math.min(n,w>=600?6:w>=480?5:w>=320?4:3);
+        let cols=1,best=-1;
+        for(let c=1;c<=max;c++){
+            const rows=Math.ceil(n/c),cw=(w-(c-1)*6)/c,ch=(h-(rows-1)*6)/rows;
+            const score=Math.min(cw,ch*.8);if(score>best){best=score;cols=c;}
+        }
+        if(stage.clientHeight<220)cols=max;
+        board.style.setProperty('--loto-cols',cols);board.style.setProperty('--loto-rows',Math.ceil(n/cols));
+        layout.style.setProperty('--loto-min-height',Math.ceil(n/cols)*76+(layout.clientWidth<=700?42:0)+'px');
+    }
+    fit();if(typeof ResizeObserver!=='undefined'){lotoLayoutObserver=new ResizeObserver(fit);lotoLayoutObserver.observe(board);lotoLayoutObserver.observe(stage);}
+}
+function lotoSolutionMarkup(d,index){
+    const n=d.items?.length||0;if(!n)return '';
+    const i=Math.max(0,Math.min(n-1,index)),it=d.items[i],a=lotoAssignments(it);
+    return `<div class="loto-solution-nav"><button type="button" onclick="lotoSolutionStep(${i-1})" ${i===0?'disabled':''} aria-label="Solution précédente">‹</button><strong>Item ${i+1} / ${n}</strong><button type="button" onclick="lotoSolutionStep(${i+1})" ${i===n-1?'disabled':''} aria-label="Solution suivante">›</button></div><p class="loto-solution-text">${hourraEsc(it.text)}</p>${lotoBoardMarkup(d,it,a.map((_,j)=>j),true)}`;
+}
+function lotoSolutionStep(i){const host=document.getElementById('loto-solutions-board');if(host)host.innerHTML=lotoSolutionMarkup(hourraLevelData(),i);}
+function lotoBuilderBoard(d){
+    return '<p class="hourra-editor-note">Il tabellone è comune a tutti gli item del livello Facile. Carica le immagini e i personaggi; per ogni item scegli uno o più personaggi e le caselle corrette.</p>'+['signs','tokens'].map(group=>{
+        const isSign=group==='signs',name=isSign?'immagine':'personaggio';
+        return `<h4>${isSign?'Immagini del tabellone':'Personaggi da trascinare'} (${d[group]?.length||0})</h4><div class="hourra-editor-media-grid">${(d[group]||[]).map((v,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(v.imageKey,v.label)}${hourraInput('Nome '+name,group,i,'label',v.label,'onchange="hourraRenderBuilder()"')}<button type="button" class="loto-editor-delete" onclick="lotoRemoveMedia('${group}',${i})">Elimina ${name}</button></div>`).join('')}</div><button type="button" class="hourra-editor-add" onclick="lotoAddMedia('${group}')">+ Aggiungi ${name}</button>`;
+    }).join('');
+}
+function lotoBuilderItem(d,it,i){
+    const multi=it.lotoMode==='multi',a=lotoAssignments(it);
+    return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio item',true)}<div class="loto-editor-assignments"><label class="hourra-editor-field"><span>Modalità item</span><select onchange="lotoSetMode(${i},this.value)"><option value="single" ${!multi?'selected':''}>Un personaggio</option><option value="multi" ${multi?'selected':''}>Più personaggi</option></select></label>${a.map((p,j)=>`<div class="loto-editor-assignment"><label class="hourra-editor-field"><span>Personaggio ${j+1}</span><select onchange="lotoUpdateAssignment(${i},${j},'token',this.value)">${(d.tokens||[]).map(t=>`<option value="${hourraEsc(t.id)}" ${t.id===p.token?'selected':''} ${a.some((q,k)=>k!==j&&q.token===t.id)?'disabled':''}>${hourraEsc(t.label)}</option>`).join('')}</select></label><label class="hourra-editor-field"><span>Casella corretta</span><select onchange="lotoUpdateAssignment(${i},${j},'sign',this.value)">${(d.signs||[]).map((v,k)=>`<option value="${k}" ${Number(p.sign)===k?'selected':''}>${hourraEsc(v.label)}</option>`).join('')}</select></label>${multi&&a.length>1?`<button type="button" class="loto-editor-delete" onclick="lotoRemoveAssignment(${i},${j})" aria-label="Elimina associazione">✕</button>`:''}</div>`).join('')}${multi?`<button type="button" class="hourra-editor-add" onclick="lotoAddAssignment(${i})" ${a.length>=(d.tokens||[]).length?'disabled':''}>+ Aggiungi personaggio allo step</button>`:''}</div>`;
+}
+function lotoEditorData(){return hourraLevelData('loto_directions','facile');}
+function lotoAddMedia(group){
+    const d=lotoEditorData(),id='loto_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+    (d[group]||=[]).push({id,label:(group==='signs'?'Immagine ':'Personaggio ')+(d[group].length+1),imageKey:'hourra_'+id});hourraRenderBuilder();
+}
+function lotoRemoveMedia(group,i){
+    const d=lotoEditorData(),v=d[group]?.[i];if(!v)return;
+    if(d[group].length<=1){alert('Mantieni almeno un elemento.');return;}
+    const all=(d.items||[]).flatMap(it=>lotoEnsureAssignments(it));
+    if(all.some(p=>group==='signs'?Number(p.sign)===i:p.token===v.id)){alert('Elemento utilizzato in uno step. Modifica prima le associazioni.');return;}
+    d[group].splice(i,1);if(group==='signs')all.forEach(p=>{if(Number(p.sign)>i)p.sign=Number(p.sign)-1;});
+    hourraRenderBuilder();
+}
+function lotoSetMode(i,mode){
+    const d=lotoEditorData(),it=d.items[i],a=lotoEnsureAssignments(it);it.lotoMode=mode;
+    if(mode==='multi'&&a.length<2){const next=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(next)a.push({token:next.id,sign:0});}
+    hourraRenderBuilder();
+}
+function lotoUpdateAssignment(i,j,field,value){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a[j])a[j][field]=field==='sign'?Number(value):value;if(field==='token')hourraRenderBuilder();}
+function lotoAddAssignment(i){const d=lotoEditorData(),a=lotoEnsureAssignments(d.items[i]),t=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(t){a.push({token:t.id,sign:0});hourraRenderBuilder();}}
+function lotoRemoveAssignment(i,j){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a.length>1){a.splice(j,1);hourraRenderBuilder();}}
