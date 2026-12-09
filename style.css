@@ -2186,3 +2186,49 @@ body:has(> .exercise-player) > .exercise-player {
 .activity-full-audio-controls{display:flex;justify-content:center;flex:0 0 auto;margin:0 auto 3px;}
 .activity-audio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:6px 18px;border:1.5px solid #f59e0b;background:#fff7e9;color:#b84a08;border-radius:999px;font-weight:800;font-size:clamp(12px,1.5vw,16px);flex:0 0 auto;cursor:pointer;}
 .activity-audio-button[aria-pressed="true"]{background:#f59e0b;color:white;}
+
+/* v47 — Loto (Facile) only: responsive board and actual drop boxes. */
+.loto-layout {display:grid;grid-template-columns:minmax(0,16%) minmax(0,1fr);gap:clamp(6px,1.3cqw,20px);width:100%;flex:1 1 0;min-height:0;align-items:stretch;}
+.loto-bank {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-width:0;min-height:0;}
+.loto-bank .loto-character {display:flex;align-items:center;justify-content:center;width:100%;max-width:150px;flex:0 1 min(140px,calc((100% - (var(--loto-pending) - 1)*6px)/var(--loto-pending)));min-height:0;padding:5px;touch-action:none;cursor:grab;}
+.loto-character-image {display:block;max-width:100%;width:100%;height:100%;max-height:130px;object-fit:contain;pointer-events:none;}
+.loto-board {display:grid;grid-template-columns:repeat(var(--loto-cols),minmax(0,1fr));grid-template-rows:repeat(var(--loto-rows),minmax(0,1fr));gap:clamp(4px,.75cqw,10px);min-width:0;min-height:0;}
+.loto-card {display:grid;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:4px;padding:clamp(3px,.5cqw,8px);min-width:0;min-height:0;border:2px solid #c9d9e9;border-radius:13px;background:#fff;box-shadow:0 2px 5px #15344c17;}
+.loto-visual {display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;overflow:hidden;}
+.loto-board-image {width:100%;height:100%;object-fit:contain;pointer-events:none;}
+.loto-drop {display:flex;align-items:center;justify-content:center;gap:2px;min-height:0;min-width:0;width:100%;height:100%;padding:2px;border:2px dashed #7ba7d5;border-radius:8px;background:#edf5ff;cursor:pointer;overflow:hidden;}
+.loto-drop:focus-visible {outline:3px solid #2458f4;outline-offset:1px;}
+.loto-drop:disabled {cursor:default;}
+.loto-placed-character {display:flex;align-items:center;justify-content:center;flex:1 1 0;min-width:0;height:100%;}
+.loto-placed-image {width:100%;height:100%;object-fit:contain;pointer-events:none;}
+.loto-layout .hourra-image-placeholder,.loto-solutions-board .hourra-image-placeholder {height:100%;max-height:100%;font-size:clamp(9px,1.1cqw,14px);padding:2px;line-height:1.12;text-align:center;overflow:hidden;}
+.loto-ghost {position:fixed;z-index:10000;pointer-events:none;transform:translate(-50%,-50%);opacity:.85;}
+.loto-complete-mark {color:#15aa69;font-size:clamp(18px,4cqw,40px);font-weight:900;}
+.loto-editor-assignments {flex:1 1 100%;display:flex;flex-direction:column;gap:8px;}
+.loto-editor-assignment {display:flex;align-items:end;gap:8px;flex-wrap:wrap;}
+.loto-editor-assignment .hourra-editor-field {flex:1 1 130px;}
+.loto-editor-delete {color:#a12746;background:#fff1f4;border:1px solid #e8b6c3;border-radius:8px;padding:6px 9px;font-size:12px;}
+.loto-editor-assignments button:disabled {opacity:.45;cursor:default;}
+.hourra-solutions:has(.loto-solutions-board) {display:block;}
+.loto-solutions-board {width:100%;max-width:950px;margin:auto;display:flex;flex-direction:column;gap:6px;}
+.loto-solution-nav {display:flex;align-items:center;justify-content:center;gap:12px;color:#163c74;font-size:13px;}
+.loto-solution-nav button {border:1px solid #b9d0e9;background:#edf5ff;border-radius:8px;min-width:34px;min-height:30px;font-weight:900;}
+.loto-solution-nav button:disabled {opacity:.35;}
+.loto-solution-text {font-size:clamp(11px,1.4cqw,15px);text-align:center;margin:0;color:#163c74;}
+.loto-solutions-board .loto-board {grid-template-rows:none;grid-auto-rows:clamp(64px,12vh,115px);}
+.loto-solutions-board .loto-drop {cursor:default;}
+@container (max-width:700px) {
+ .loto-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(38px,17%) minmax(0,1fr);gap:5px;}
+ .loto-bank {flex-direction:row;gap:4px;}
+ .loto-bank .loto-character {height:100%;width:auto;max-width:100px;flex:0 1 min(100px,calc((100% - (var(--loto-pending) - 1)*4px)/var(--loto-pending)));padding:3px;}
+ .loto-card {border-radius:8px;gap:2px;padding:3px;}
+ .loto-drop {border-radius:5px;}
+ .loto-solutions-board .loto-board {grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+@container (max-width:440px) {
+ .loto-solutions-board .loto-board {grid-template-columns:repeat(3,minmax(0,1fr));}
+ .loto-card {border-width:1px;}
+ .loto-drop {border-width:1.5px;}
+}
+/* Keep targets usable when the available height is exceptionally small. */
+.loto-layout {min-height:var(--loto-min-height,0px);}
