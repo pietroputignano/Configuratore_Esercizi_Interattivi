@@ -3831,10 +3831,10 @@ function hourraRenderStep(stage,pool) {
         }else{
             const pairs=d.pairs||[];
             if(!Array.isArray(hourraBoardState.cards))hourraBoardState={cards:hourraShuffle(pairs.flatMap(p=>[{id:p.id,kind:'left'},{id:p.id,kind:'right'}])),matched:[],open:[],locked:false};
-            html=`<div class="hourra-memory-grid" style="--memory-rows:${Math.max(1,Math.ceil(hourraBoardState.cards.length/4))}">${hourraBoardState.cards.map((c,i)=>{
+            html=`<div class="hourra-memory-grid" style="--memory-rows:${Math.max(1,Math.ceil(hourraBoardState.cards.length/4))}" data-memory-shape="${memoryShape(d)}">${hourraBoardState.cards.map((c,i)=>{
                 const p=pairs.find(p=>p.id===c.id)||{};
                 const shown=hourraBoardState.open.includes(i)||hourraBoardState.matched.includes(c.id);
-                return `<button type="button" class="hourra-card hourra-card-type-${c.kind} ${shown?'hourra-flipped':''} ${hourraBoardState.matched.includes(c.id)?'hourra-card-matched':''}" data-card="${i}" onclick="hourraFlipCard(${i})" ${hourraBoardState.matched.includes(c.id)?'disabled':''}>${shown?memoryFace(p,c.kind):'<span class="hourra-card-back">?</span>'}</button>`;
+                return `<button type="button" class="hourra-card hourra-card-type-${c.kind} ${shown?'hourra-flipped':''} ${hourraBoardState.matched.includes(c.id)?'hourra-card-matched':''}" style="--memory-card-color:${memoryCardColor(d,c.kind)};--memory-card-ink:${memoryCardInk(memoryCardColor(d,c.kind))}" data-card="${i}" onclick="hourraFlipCard(${i})" ${hourraBoardState.matched.includes(c.id)?'disabled':''}>${shown?memoryFace(p,c.kind):memoryBack(d,c.kind)}</button>`;
             }).join('')}</div>`;
         }
     }else if(type==='hourra_timeline'){
@@ -3853,6 +3853,7 @@ function hourraRenderStep(stage,pool) {
     }
     stage.innerHTML=`<div class="hourra-activity hourra-${type} hourra-${curLvl}">${html}<p id="hourra-feedback" class="hourra-feedback" aria-live="polite"></p></div>`;
     if(type==='image_mystere'&&it?.pairs?.length&&status[curStep]!=='completed'&&mysteryState(it).matched.length===it.pairs.length)mysteryFinish(it);
+    if(type==='memory_cartes')memoryFit(stage);
     if(lotoIsEasy())lotoFitLayout(stage);
     if(type==='hourra_tense'&&curLvl==='difficile'&&hourraBoardState.selected){
         stage.querySelector(`.hourra-pair-left[data-id="${CSS.escape(hourraBoardState.selected)}"]`)?.classList.add('hourra-selected');
@@ -4009,6 +4010,7 @@ function hourraRenderBuilder() {
     }
     if(type==='hourra_tense')html+=quizGeneralEditor(d);
     if(type==='hourra_memory')html+=memoryQuizOrderEditor(d);
+    if(type==='memory_cartes')html+=memoryColorEditor(d)+memoryBackEditor(d);
     if(false)html+=`<h4>Immagine di fondo da svelare</h4>${hourraAssetEditor(d.backgroundKey,'Immagine di fondo')}`;
     const group=(type==='memory_cartes')?'pairs':(type==='hourra_timeline'&&level==='facile'?'events':'items');
     html+=`<h4>${group==='pairs'?'Coppie':group==='events'?'Eventi in ordine cronologico':'Item'} (${d[group]?.length||0})</h4><div class="hourra-editor-rows">`;
@@ -4497,3 +4499,16 @@ function memoryQuizInvalidate(){delete hourraBoardState.quizOrder;delete hourraB
 function memoryQuizOrderMode(v){const d=hourraLevelData(hourraEditorType,hourraEditorLevel);d.tileOrderMode=v;memoryQuizInvalidate();hourraRenderBuilder();}
 function memoryQuizMove(from,to){const d=hourraLevelData(hourraEditorType,hourraEditorLevel),a=memoryQuizIds(d);if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=a.length||to>=a.length)return; a.splice(to,0,a.splice(from,1)[0]);d.tileOrder=a;memoryQuizInvalidate();hourraRenderBuilder();}
 function memoryQuizOrderEditor(d){const mode=d.tileOrderMode||'random';return `<h4>Ordine di visualizzazione delle tessere</h4><label class="hourra-editor-field"><select onchange="memoryQuizOrderMode(this.value)">${[['insertion','Ordine di inserimento'],['random','Ordine casuale'],['custom','Ordine personalizzato']].map(([v,t])=>`<option value="${v}" ${mode===v?'selected':''}>${t}</option>`).join('')}</select></label><p class="hourra-editor-note">L'ordine degli audio non cambia.</p>${mode==='custom'?`<div class="memory-quiz-order">${memoryQuizIds(d).map((id,i)=>{const p=d.items.find(x=>x.id===id);return `<div class="memory-quiz-order-tile" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${i}');event.dataTransfer.effectAllowed='move'" ondragover="event.preventDefault()" ondrop="event.preventDefault();memoryQuizMove(Number(event.dataTransfer.getData('text/plain')),${i})">${hourraImage(p.imageKey,p.text,'hourra-editor-thumb')}<span>${i+1}. ${hourraEsc(p.text)}</span><div><button type="button" onclick="memoryQuizMove(${i},${i-1})" ${i===0?'disabled':''}>↑</button><button type="button" onclick="memoryQuizMove(${i},${i+1})" ${i===memoryQuizIds(d).length-1?'disabled':''}>↓</button></div></div>`;}).join('')}</div>`:''}`;}
+
+function memoryCardColor(d,side){const v=d[side==='left'?'card1Color':'card2Color'];return /^#[0-9a-f]{6}$/i.test(v||'')?v:(side==='left'?'#ffcb86':'#ffffff');}
+function memoryCardInk(c){const rgb=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?'#172b45':'#ffffff';}
+function memoryColorSet(side,value){if(!/^#[0-9a-f]{6}$/i.test(value))return;hourraLevelData(hourraEditorType,hourraEditorLevel)[side==='left'?'card1Color':'card2Color']=value;}
+function memoryColorEditor(d){return `<h4>Colori delle carte</h4><div class="memory-color-editor">${['left','right'].map((side,i)=>`<label>Colore carte ${i+1} <input type="color" value="${memoryCardColor(d,side)}" oninput="memoryColorSet('${side}',this.value)"></label>`).join('')}</div>`;}
+
+function memoryShape(d){return ['square','portrait','landscape'].includes(d.cardShape)?d.cardShape:'square';}
+function memoryBackData(d,side){const key=side+'Back';return d[key]||={mode:'default',text:'',imageKey:`hourra_memory_cartes_${hourraEditorLevel}__back_${side}`};}
+function memoryBack(d,side){const b=d[side+'Back']||{};if(b.mode==='none')return '';if(b.mode==='image')return hourraImage(b.imageKey,'','hourra-memory-image');return `<span class="hourra-card-back">${hourraEsc(b.mode==='text'?b.text||'':'?')}</span>`;}
+function memoryBackSet(side,field,value){const d=hourraLevelData(hourraEditorType,hourraEditorLevel);memoryBackData(d,side)[field]=value;if(field==='mode')hourraRenderBuilder();}
+function memoryShapeSet(value){hourraLevelData(hourraEditorType,hourraEditorLevel).cardShape=value;}
+function memoryBackEditor(d){return `<h4>Forma e dorso delle carte</h4><label>Forma <select onchange="memoryShapeSet(this.value)">${[['square','Quadrate (1:1)'],['portrait','Verticali (3:4)'],['landscape','Orizzontali (4:3)']].map(([v,t])=>`<option value="${v}" ${memoryShape(d)===v?'selected':''}>${t}</option>`).join('')}</select></label><div class="memory-back-editor">${['left','right'].map((side,i)=>{const b=memoryBackData(d,side);return `<div><b>Dorso carte ${i+1}</b><select onchange="memoryBackSet('${side}','mode',this.value)">${[['default','Punto interrogativo'],['none','Nessun contenuto'],['text','Testo personalizzato'],['image','Immagine personalizzata']].map(([v,t])=>`<option value="${v}" ${b.mode===v?'selected':''}>${t}</option>`).join('')}</select>${b.mode==='text'?`<input type="text" value="${hourraEsc(b.text||'')}" oninput="memoryBackSet('${side}','text',this.value)">`:b.mode==='image'?hourraAssetEditor(b.imageKey,'Dorso'):''}</div>`;}).join('')}</div>`;}
+function memoryFit(stage){const grid=stage.querySelector('.hourra-memory-grid');if(!grid)return;const activity=grid.parentElement;const fit=()=>{if(!grid.isConnected)return;const n=grid.children.length;if(!n)return;const ratio={square:1,portrait:.75,landscape:4/3}[grid.dataset.memoryShape]||1;const w=Math.min(820,activity.clientWidth-8),h=Math.max(40,activity.clientHeight-42),gap=6;let best={size:0,cols:1};for(let cols=1;cols<=Math.min(n,12);cols++){const rows=Math.ceil(n/cols);const size=Math.min((w-gap*(cols-1))/cols,(h-gap*(rows-1))/rows*ratio);if(size>best.size)best={size,cols};}const cw=Math.max(1,Math.floor(best.size)),ch=Math.max(1,Math.floor(cw/ratio));grid.style.setProperty('--memory-w',cw+'px');grid.style.setProperty('--memory-h',ch+'px');grid.style.setProperty('--memory-cols',best.cols);grid.style.setProperty('--memory-rows',Math.ceil(n/best.cols));};fit();if(typeof ResizeObserver!=='undefined'){if(stage._memoryObserver)stage._memoryObserver.disconnect();stage._memoryObserver=new ResizeObserver(fit);stage._memoryObserver.observe(activity);}}
