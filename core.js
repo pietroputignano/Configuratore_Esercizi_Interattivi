@@ -8,6 +8,7 @@ const types = [
     {id: 'crossword', n: 'Mots Croisés (Cruciverba)'},
     {id: 'phrase_rebus', n: 'Phrase-rébus (Glisser-déposer)'},
     {id: 'loto_directions', n: 'Loto (Tombola)'},
+    {id: 'association', n: 'Association (Immagini / Etichette)'},
     {id: 'hourra_tense', n: 'Hourra 3 — Présent / Futur'},
     {id: 'hourra_memory', n: 'Hourra 3 — Le memory des maux'},
     {id: 'hourra_timeline', n: 'Hourra 3 — Ligne du temps'}
@@ -418,6 +419,7 @@ function syncPlayerConfig() {
     autocollantesData = GAME_CONFIG.autocollantesData || { facile: {}, difficile: {} };
     phraseRebusData = GAME_CONFIG.phraseRebusData || { facile: { mode: 'word', items: [] }, difficile: { mode: 'word', items: [] } };
     hourraData = GAME_CONFIG.hourraData || makeDefaultHourraData();
+    associationMigrate(GAME_CONFIG);
 
     const badge = document.getElementById('res-badge');
     if (badge) badge.style.setProperty('--theme-color', GAME_CONFIG.uniteColor || '#E84C7B');
@@ -522,7 +524,7 @@ function toggleToolBtns(l) {
     const rBtn = document.getElementById('btn-rebus-' + l); if(rBtn) rBtn.classList.toggle('hidden', type !== 'rebus'); 
     const aBtn = document.getElementById('btn-auto-' + l); if(aBtn) aBtn.classList.toggle('hidden', type !== 'autocollantes');
     const pBtn = document.getElementById('btn-phrase-' + l); if(pBtn) pBtn.classList.toggle('hidden', type !== 'phrase_rebus');
-    const hBtn = document.getElementById('btn-hourra-' + l); if(hBtn) { hBtn.classList.toggle('hidden', !hourraIsType(type)); hBtn.textContent=type==='loto_directions'?'🧩 Costruttore Loto':'🧩 Costruttore Hourra'; }
+    const hBtn = document.getElementById('btn-hourra-' + l); if(hBtn) { hBtn.classList.toggle('hidden', !hourraIsType(type)); hBtn.textContent=type==='loto_directions'?'🧩 Costruttore Loto':type==='association'?'🧩 Costruttore Association':'🧩 Costruttore Hourra'; }
     const dressBox = document.getElementById('dressing-reading-' + l); if(dressBox) dressBox.classList.toggle('hidden', type !== 'dressing');
     const instruction=document.getElementById('con-'+l);
     if(instruction) {
@@ -3398,6 +3400,7 @@ async function exportToZIP() {
     for (const [level,type,suffix] of [['facile',typeF,'f'],['difficile',typeD,'d']]) {
         if(!document.getElementById('enable-'+suffix)?.checked)continue;
         if(lotoIsEasy(type,level)){const problem=lotoValidate(hourraLevelData(type,level));if(problem){alert('Loto — '+problem);return;}}
+        if(type==='association'){const problem=associationValidate(hourraLevelData(type,level));if(problem){alert('Association — '+problem);return;}}
         for(const d of activityAudioDescriptors(level,type)) {
             const a=activityAudioResolved(d,level,type);
             if(a.mode==='file'&&!a.src){alert(`${level} — ${d.label}: carica il file audio oppure scegli il sintetizzatore.`);return;}
@@ -3611,7 +3614,7 @@ function setPreviewMode(mode) {
    All editorial images/audio are uploaded in the builder.
    This module runs unchanged in the editor preview and SCORM 2004.
    ============================================================= */
-const HOURRA_TYPES = ['loto_directions', 'hourra_tense', 'hourra_memory', 'hourra_timeline'];
+const HOURRA_TYPES = ['loto_directions', 'association', 'hourra_tense', 'hourra_memory', 'hourra_timeline'];
 const hourraIsType = type => HOURRA_TYPES.includes(type);
 let hourraData = makeDefaultHourraData();
 let hourraEditorType = 'loto_directions';
@@ -3668,7 +3671,9 @@ function makeDefaultHourraData() {
     return {
         loto_directions: {
             facile:{signs:structuredClone(signs),tokens:structuredClone(tokens),items:easyLoto},
-            difficile:{signs:structuredClone(signs),tokens:structuredClone(tokens),items:hardLoto,
+            difficile:{signs:signs.map(v=>({...v,imageKey:v.imageKey+'_d'})),tokens:tokens.map(v=>({...v,imageKey:v.imageKey+'_d'})),items:easyLoto.map(v=>({...v,audioKey:v.audioKey+'_d'}))}
+        },
+        association:{facile:associationEmpty(),difficile:{signs:structuredClone(signs),tokens:structuredClone(tokens),items:hardLoto,
                 labels:['Continue tout droit.','Tourne à gauche.','Continuez tout droit !','Tournez à gauche.','Tourne à droite !','Passe devant le magasin.','Traverse la rue.','Vous êtes ici !']}
         },
         hourra_tense: {
@@ -3747,6 +3752,7 @@ function hourraSelectAnswer(value,el) {
     if(type==='hourra_tense') correct=String(it.answer)===String(value);
     else if(type==='hourra_memory')correct=String(it.id)===String(value);
     else if(type==='hourra_timeline')correct=Number(it.correct)===Number(value);
+    else if(type==='association')correct=associationCorrect(d,it)===value;
     else if(type==='loto_directions')correct=String(it.answer).trim()===String(value).trim();
     hourraFeedback(correct,el);
     if(correct)hourraCorrectStep();else hourraRecordError();
@@ -3793,7 +3799,7 @@ function hourraRenderStep(stage,pool) {
     let html='';
     if(type==='loto_directions'){
         if(!it){stage.innerHTML='<p>Apri il Costruttore Hourra e inserisci gli item.</p>';return;}
-        if(curLvl==='facile'){
+        if(true){
             html=`<div class="hourra-toolbar">${play}${progress}</div>${lotoGameMarkup(d,it)}`;
         }else{
             const sign=d.signs?.[Number(it.sign)],tok=d.tokens?.find(t=>t.id===it.token);
@@ -3801,6 +3807,8 @@ function hourraRenderStep(stage,pool) {
             const opts=hourraShuffle([String(it.answer||''),...hourraShuffle(all.filter(x=>x!==it.answer)).slice(0,7)]);
             html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-loto-prompt">${hourraImage(tok?.imageKey,tok?.label,'hourra-prompt-image')}${hourraImage(sign?.imageKey,sign?.label,'hourra-prompt-image')}</div><div class="hourra-choice-grid">${opts.map(v=>`<button class="hourra-answer" type="button" onclick="hourraSelectAnswer(this.dataset.value,this)" data-value="${hourraEsc(v)}">${hourraEsc(v)}</button>`).join('')}</div>`;
         }
+    }else if(type==='association'){
+        html=it?`<div class="hourra-toolbar">${play}${progress}</div>${associationPrompt(d,it)}<div class="hourra-choice-grid">${associationOptions(d,it).map(o=>`<button class="hourra-answer" data-value="${hourraEsc(o.id)}" onclick="hourraSelectAnswer(this.dataset.value,this)">${associationAnswer(o)}</button>`).join('')}</div>`:'<p>Inserisci gli item nel costruttore.</p>';
     }else if(type==='hourra_tense'){
         if(curLvl==='facile'){
             const itemImage=hourraAsset(it?.imageKey)?`<div class="hourra-tense-item-visual">${hourraImage(it.imageKey,it.text,'hourra-tense-item-image')}</div>`:'';
@@ -3921,6 +3929,7 @@ function hourraSolutions(type=getCurrentType(),level=curLvl) {
     const d=hourraLevelData(type,level);
     const line=(label,visual='')=>`<div class="hourra-solution-row">${visual}<span>${hourraEsc(label)}</span></div>`;
     if(lotoIsEasy(type,level))return `<div class="loto-solutions-board" id="loto-solutions-board">${lotoSolutionMarkup(d,0)}</div>`;
+    if(type==='association')return (d.items||[]).map(it=>`<div class="hourra-solution-row">${associationPrompt(d,it)}<span>${associationAnswer(associationChoices(d).find(o=>o.id===associationCorrect(d,it))||{})}</span></div>`).join('');
     if(type==='loto_directions')return (d.items||[]).map(it=>{
         const sign=d.signs?.[Number(it.sign)],token=d.tokens?.find(t=>t.id===it.token);
         return line(level==='facile'?it.text:it.answer,`${hourraImage(token?.imageKey,token?.label,'hourra-solution-image')}${hourraImage(sign?.imageKey,sign?.label,'hourra-solution-image')}`);
@@ -3957,7 +3966,8 @@ function hourraAdd(group) {
     const id=`h${Date.now()}_${n}`;
     const type=hourraEditorType,level=hourraEditorLevel;
     let row={id,text:'',imageKey:`hourra_${type}_${level}_${id}`,audioKey:`hourra_${type}_${level}_${id}_audio`};
-    if(type==='loto_directions')Object.assign(row,{sign:0,token:level==='facile'?(d.tokens?.[0]?.id||''):'solo',answer:''});
+    if(type==='loto_directions')Object.assign(row,{sign:0,token:d.tokens?.[0]?.id||'',answer:''});
+    if(type==='association')Object.assign(row,{visuals:[],answerId:'',choiceMode:'all',choiceCount:4,manual:[]});
     if(type==='hourra_tense'&&level==='facile')row.answer='present';
     if(group==='pairs')row={id,left:'',right:'',text:'',imageKey:`hourra_${type}_${id}`};
     if(type==='hourra_timeline'&&level==='difficile')Object.assign(row,{options:['','',''],correct:0});
@@ -3978,12 +3988,13 @@ function hourraAssetEditor(key,label,audio=false) {
 function hourraRowHeader(group,i,label) {return `<div class="hourra-editor-row-head"><b>${hourraEsc(label)} ${i+1}</b><div><button onclick="hourraMove('${group}',${i},-1)" title="Sposta sopra">↑</button><button onclick="hourraMove('${group}',${i},1)" title="Sposta sotto">↓</button><button onclick="hourraRemove('${group}',${i})" title="Elimina">✕</button></div></div>`;}
 function hourraRenderBuilder() {
     const type=hourraEditorType,level=hourraEditorLevel,d=hourraLevelData(type,level);
-    const title={loto_directions:'Loto (Tombola)',hourra_tense:'Qu’est-ce qu’on va faire aujourd’hui ?',
+    const title={association:'Association (Immagini / Etichette)',loto_directions:'Loto (Tombola)',hourra_tense:'Qu’est-ce qu’on va faire aujourd’hui ?',
         hourra_memory:'Le memory des maux',hourra_timeline:'Qu’est-ce qui s’est passé ?'}[type]||type;
     document.getElementById('hourra-builder-title').textContent=`${title} — ${level.toUpperCase()}`;
     let html='<p class="hourra-editor-note">I testi del documento sono precaricati. Carica i visual editoriali e, se disponibili, gli audio registrati. In mancanza di audio per un item viene utilizzata la voce francese del browser.</p>';
     if(lotoIsEasy(type,level)){
         html=lotoBuilderBoard(d);
+    }else if(type==='association'){html=associationBuilder(d);
     }else if(type==='loto_directions'){
         html+='<h4>Pannelli di segnalazione (7)</h4><div class="hourra-editor-media-grid">'+(d.signs||[]).map((s,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(s.imageKey,s.label)}${hourraInput('Nome pannello','signs',i,'label',s.label)}</div>`).join('')+'</div>';
         html+='<h4>Gettoni</h4><div class="hourra-editor-media-grid">'+(d.tokens||[]).map((t,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(t.imageKey,t.label)}${hourraInput('Etichetta','tokens',i,'label',t.label)}</div>`).join('')+'</div>';
@@ -3997,6 +4008,7 @@ function hourraRenderBuilder() {
         html+=`<div class="hourra-editor-item">${hourraRowHeader(group,i,group==='pairs'?'Coppia':group==='events'?'Evento':'Item')}<div class="hourra-editor-item-grid">`;
         if(lotoIsEasy(type,level)){
             html+=lotoBuilderItem(d,it,i);
+        }else if(type==='association'){html+=associationItem(d,it,i);
         }else if(type==='loto_directions'){
             html+=hourraInput('Testo / audio',group,i,'text',it.text);
             html+=hourraSelect('Pannello corretto',group,i,'sign',(d.signs||[]).map((s,j)=>[j,s.label]),it.sign);
@@ -4034,7 +4046,7 @@ function hourraRenderBuilder() {
 }
 
 function hourraDefaultConsigne(type,level) {
- const c={loto_directions:['Écoute et place le bon jeton sous la bonne image.','Regarde et choisis les bonnes étiquettes.'],hourra_tense:['Écoute et choisis la bonne pancarte.','Choisis une carte orange et trouve la carte rose qui correspond.'],hourra_memory:['Écoute et trouve qui l’image qui correspond.','Choisis une carte blanche et une carte orange. Associe la bonne image avec les bons mots.'],hourra_timeline:['Regarde la ligne du temps et classe les événements du plus ancien au plus récent.','Regarde l’image et choisis la bonne phrase.']};
+ const c={association:['Regarde et choisis la bonne réponse.','Regarde et choisis la bonne réponse.'],loto_directions:['Écoute et place le bon jeton sous la bonne image.','Écoute et place le bon jeton sous la bonne image.'],hourra_tense:['Écoute et choisis la bonne pancarte.','Choisis une carte orange et trouve la carte rose qui correspond.'],hourra_memory:['Écoute et trouve qui l’image qui correspond.','Choisis une carte blanche et une carte orange. Associe la bonne image avec les bons mots.'],hourra_timeline:['Regarde la ligne du temps et classe les événements du plus ancien au plus récent.','Regarde l’image et choisis la bonne phrase.']};
  return (c[type]||['',''])[level==='facile'?0:1];
 }
 
@@ -4206,7 +4218,7 @@ function refreshActivityAudioPanels(){if(!isPlayerMode()){renderActivityAudioPan
 
 /* v48 — Loto (Tombola), Facile: independent visible bank and required placements. */
 let lotoAdvanceTimer=null, lotoLayoutObserver=null, lotoSelected=-1;
-function lotoIsEasy(type=getCurrentType(),level=curLvl){return type==='loto_directions'&&level==='facile';}
+function lotoIsEasy(type=getCurrentType(),level=curLvl){return type==='loto_directions';}
 function lotoAssignments(it){
     if(!it)return [];
     const a=Array.isArray(it.placements)&&it.placements.length?it.placements:[{token:it.token,sign:Number(it.sign)}];
@@ -4326,7 +4338,7 @@ function lotoSolutionMarkup(d,index){
 }
 function lotoSolutionStep(i){const host=document.getElementById('loto-solutions-board');if(host)host.innerHTML=lotoSolutionMarkup(hourraLevelData(),i);}
 function lotoBuilderBoard(d){
-    return '<p class="hourra-editor-note">Il tabellone è comune a tutti gli item del livello Facile. Carica le immagini e i personaggi; per ogni item scegli quali personaggi mostrare e, separatamente, quali devono essere collocati nelle caselle corrette.</p>'+['signs','tokens'].map(group=>{
+    return '<p class="hourra-editor-note">Il tabellone è comune a tutti gli item del livello selezionato. Carica le immagini e i personaggi; per ogni item scegli quali personaggi mostrare e, separatamente, quali devono essere collocati nelle caselle corrette.</p>'+['signs','tokens'].map(group=>{
         const isSign=group==='signs',name=isSign?'immagine':'personaggio';
         return `<h4>${isSign?'Immagini del tabellone':'Personaggi da trascinare'} (${d[group]?.length||0})</h4><div class="hourra-editor-media-grid">${(d[group]||[]).map((v,i)=>`<div class="hourra-editor-media">${hourraAssetEditor(v.imageKey,v.label)}${hourraInput('Nome '+name,group,i,'label',v.label,'onchange="hourraRenderBuilder()"')}<button type="button" class="loto-editor-delete" onclick="lotoRemoveMedia('${group}',${i})">Elimina ${name}</button></div>`).join('')}</div><button type="button" class="hourra-editor-add" onclick="lotoAddMedia('${group}')">+ Aggiungi ${name}</button>`;
     }).join('');
@@ -4335,7 +4347,7 @@ function lotoBuilderItem(d,it,i){
     const multi=it.lotoMode==='multi',a=lotoAssignments(it);
     return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio item',true)}<div class="loto-editor-assignments"><label class="hourra-editor-field"><span>Personaggi visibili</span><select onchange="lotoSetVisibility(${i},this.value)"><option value="required" ${it.lotoVisibility!=='all'?'selected':''}>Solo quelli richiesti (uno o più)</option><option value="all" ${it.lotoVisibility==='all'?'selected':''}>Tutti i personaggi</option></select></label><p class="hourra-editor-note">Con tutti i personaggi visibili, quelli non associati sono distrattori e non devono essere trascinati.</p><label class="hourra-editor-field"><span>Risposte richieste</span><select onchange="lotoSetMode(${i},this.value)"><option value="single" ${!multi?'selected':''}>Un personaggio</option><option value="multi" ${multi?'selected':''}>Più personaggi</option></select></label>${a.map((p,j)=>`<div class="loto-editor-assignment"><label class="hourra-editor-field"><span>Personaggio corretto ${j+1}</span><select onchange="lotoUpdateAssignment(${i},${j},'token',this.value)">${(d.tokens||[]).map(t=>`<option value="${hourraEsc(t.id)}" ${t.id===p.token?'selected':''} ${a.some((q,k)=>k!==j&&q.token===t.id)?'disabled':''}>${hourraEsc(t.label)}</option>`).join('')}</select></label><label class="hourra-editor-field"><span>Casella corretta</span><select onchange="lotoUpdateAssignment(${i},${j},'sign',this.value)">${(d.signs||[]).map((v,k)=>`<option value="${k}" ${Number(p.sign)===k?'selected':''}>${hourraEsc(v.label)}</option>`).join('')}</select></label>${multi&&a.length>1?`<button type="button" class="loto-editor-delete" onclick="lotoRemoveAssignment(${i},${j})" aria-label="Elimina associazione">✕</button>`:''}</div>`).join('')}${multi?`<button type="button" class="hourra-editor-add" onclick="lotoAddAssignment(${i})" ${a.length>=(d.tokens||[]).length?'disabled':''}>+ Aggiungi risposta richiesta</button>`:''}</div>`;
 }
-function lotoEditorData(){return hourraLevelData('loto_directions','facile');}
+function lotoEditorData(){return hourraLevelData('loto_directions',hourraEditorLevel);}
 function lotoAddMedia(group){
     const d=lotoEditorData(),id='loto_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
     (d[group]||=[]).push({id,label:(group==='signs'?'Immagine ':'Personaggio ')+(d[group].length+1),imageKey:'hourra_'+id});hourraRenderBuilder();
@@ -4357,3 +4369,25 @@ function lotoSetMode(i,mode){
 function lotoUpdateAssignment(i,j,field,value){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a[j]){if(field==='token'){const other=a.findIndex((p,k)=>k!==j&&p.token===value);if(other>=0)a[other].token=a[j].token;}a[j][field]=field==='sign'?Number(value):value;}if(field==='token')hourraRenderBuilder();}
 function lotoAddAssignment(i){const d=lotoEditorData(),a=lotoEnsureAssignments(d.items[i]),t=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(t){a.push({token:t.id,sign:0});hourraRenderBuilder();}}
 function lotoRemoveAssignment(i,j){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a.length>1){a.splice(j,1);hourraRenderBuilder();}}
+
+function associationEmpty(){return {visuals:[],choices:[],items:[]};}
+function associationNormalize(d){
+ if(!d.visuals){d.visuals=[...(d.tokens||[]),...(d.signs||[])].map((v,i)=>({...v,id:'visual_'+i}));
+ (d.items||[]).forEach(it=>{it.visuals=[];const t=(d.tokens||[]).findIndex(v=>v.id===it.token);if(t>=0)it.visuals.push('visual_'+t);if(d.signs?.[Number(it.sign)])it.visuals.push('visual_'+((d.tokens||[]).length+Number(it.sign)));});}
+ if(!d.choices){d.choices=[...new Set([...(d.labels||[]),...(d.items||[]).map(it=>it.answer)].filter(Boolean))].map((label,i)=>({id:'answer_'+i,label,kind:'text'}));}
+ (d.items||[]).forEach(it=>{if(it.answerId===undefined)it.answerId=d.choices.find(o=>o.label===it.answer)?.id||'';});return d;
+}
+function associationMigrate(cfg){if(!hourraData.association){hourraData.association={facile:associationEmpty(),difficile:associationNormalize(structuredClone(hourraData.loto_directions?.difficile||associationEmpty()))};if(cfg.levels?.difficile?.type==='loto_directions')cfg.levels.difficile.type='association';}}
+function associationChoices(d){return associationNormalize(d).choices;}
+function associationCorrect(d,it){associationNormalize(d);return it.answerId;}
+function associationPrompt(d,it){associationNormalize(d);return `<div class="hourra-loto-prompt association-prompt">${(it.visuals||[]).map(id=>d.visuals.find(v=>v.id===id)).filter(Boolean).map(v=>hourraImage(v.imageKey,v.label,'hourra-prompt-image')).join('')}</div>`;}
+function associationAnswer(o){return o.kind==='image'?hourraImage(o.imageKey,o.label,'hourra-choice-image'):hourraEsc(o.label);}
+function associationOptions(d,it){const all=associationChoices(d),correct=all.find(o=>o.id===it.answerId),others=all.filter(o=>o!==correct);let list=it.choiceMode==='manual'?others.filter(o=>(it.manual||[]).includes(o.id)):it.choiceMode==='random'?hourraShuffle(others).slice(0,Math.max(1,Number(it.choiceCount)||4)-1):others;return hourraShuffle([...(correct?[correct]:[]),...list]);}
+function associationData(){return associationNormalize(hourraLevelData('association',hourraEditorLevel));}
+function associationAdd(group){const d=associationData(),id='a'+Date.now()+'_'+Math.random().toString(36).slice(2,7);d[group].push({id,label:'',kind:'text',imageKey:'hourra_'+id});hourraRenderBuilder();}
+function associationRemove(group,i){const d=associationData(),id=d[group][i].id;d[group].splice(i,1);d.items.forEach(it=>{it.visuals=(it.visuals||[]).filter(v=>v!==id);it.manual=(it.manual||[]).filter(v=>v!==id);if(it.answerId===id)it.answerId='';});hourraRenderBuilder();}
+function associationSet(i,field,value){associationData().items[i][field]=value;hourraRenderBuilder();}
+function associationToggle(i,field,id,checked){const it=associationData().items[i],a=new Set(it[field]||[]);checked?a.add(id):a.delete(id);it[field]=[...a];}
+function associationBuilder(d){associationNormalize(d);return ['visuals','choices'].map(group=>`<h4>${group==='visuals'?'Immagini disponibili':'Risposte disponibili'}</h4><div class="hourra-editor-media-grid">${d[group].map((v,i)=>`<div class="hourra-editor-media">${hourraInput('Etichetta',group,i,'label',v.label,'onchange="hourraRenderBuilder()"')}${group==='choices'?`<select onchange="hourraUpdate('choices',${i},'kind',this.value);hourraRenderBuilder()"><option value="text" ${v.kind!=='image'?'selected':''}>Testo</option><option value="image" ${v.kind==='image'?'selected':''}>Immagine</option></select>`:''}${group==='visuals'||v.kind==='image'?hourraAssetEditor(v.imageKey,v.label):''}<button class="loto-editor-delete" onclick="associationRemove('${group}',${i})">Elimina</button></div>`).join('')}</div><button class="hourra-editor-add" onclick="associationAdd('${group}')">+ Aggiungi ${group==='visuals'?'immagine':'risposta'}</button>`).join('');}
+function associationItem(d,it,i){associationNormalize(d);const checks=(group,field)=>d[group].map(v=>`<label><input type="checkbox" ${(it[field]||[]).includes(v.id)?'checked':''} onchange="associationToggle(${i},'${field}','${hourraEsc(v.id)}',this.checked)"> ${hourraEsc(v.label||v.id)}</label>`).join('');return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio',true)}<div class="association-editor-checks"><b>Immagini dello step</b>${checks('visuals','visuals')}</div>${hourraSelect('Risposta corretta','items',i,'answerId',[['','Seleziona'],...d.choices.map(v=>[v.id,v.label||v.id])],it.answerId)}<label>Risposte visibili<select onchange="associationSet(${i},'choiceMode',this.value)">${[['all','Tutte'],['random','Casuali'],['manual','Manuali']].map(([v,t])=>`<option value="${v}" ${(it.choiceMode||'all')===v?'selected':''}>${t}</option>`).join('')}</select></label>${it.choiceMode==='random'?`<label>Numero risposte<input type="number" min="2" value="${Number(it.choiceCount)||4}" onchange="associationSet(${i},'choiceCount',this.value)"></label>`:''}${it.choiceMode==='manual'?`<div class="association-editor-checks"><b>Distrattori (la risposta corretta è sempre inclusa)</b>${checks('choices','manual')}</div>`:''}`;}
+function associationValidate(d){associationNormalize(d);if(!d.items.length)return 'Aggiungi almeno un item.';for(const [i,it] of d.items.entries()){if(!it.visuals?.length||it.visuals.some(id=>!hourraAsset(d.visuals.find(v=>v.id===id)?.imageKey)))return `Item ${i+1}: carica e seleziona almeno una immagine.`;if(!d.choices.some(o=>o.id===it.answerId))return `Item ${i+1}: seleziona la risposta corretta.`;const opts=associationOptions(d,it);if(opts.length<2)return `Item ${i+1}: servono almeno due risposte.`;if(opts.some(o=>o.kind==='image'?!hourraAsset(o.imageKey):!o.label.trim()))return `Item ${i+1}: completa le risposte.`;}return '';}
