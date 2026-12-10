@@ -420,6 +420,7 @@ function syncPlayerConfig() {
     phraseRebusData = GAME_CONFIG.phraseRebusData || { facile: { mode: 'word', items: [] }, difficile: { mode: 'word', items: [] } };
     hourraData = GAME_CONFIG.hourraData || makeDefaultHourraData();
     associationMigrate(GAME_CONFIG);
+    hourraIsolateAssets(hourraData, GAME_CONFIG.images ||= {}, GAME_CONFIG.audio ||= {}, GAME_CONFIG.activityAudioSettings ||= {});
 
     const badge = document.getElementById('res-badge');
     if (badge) badge.style.setProperty('--theme-color', GAME_CONFIG.uniteColor || '#E84C7B');
@@ -1913,7 +1914,7 @@ function toggleSolutions() {
     const show = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !show);
     end.classList.toggle('solutions-visible', show);
-    if (show) requestAnimationFrame(() => { fitDominoSolutionText(panel); fitCrosswordSolution(); });
+    if (show) requestAnimationFrame(() => { fitDominoSolutionText(panel); fitCrosswordSolution(); fitPairSolutions(); });
 }
 
 function checkCrossword(inputEl) {
@@ -3108,7 +3109,7 @@ function switchLvl(l) {
 
 function pickImg(k) { activeKey = k; document.getElementById('imgInp').click(); }
 function pickAud(k) { activeKey = k; document.getElementById('audInp').click(); }
-function handleImg(e) { if(!e.target.files[0]) return; const r = new FileReader(); r.onload=(ev)=>{ dbImg[activeKey]=ev.target.result; if(activeKey==='mapper_bg'){ const p = document.getElementById('mapper-preview'); if(p) { p.src=ev.target.result; p.classList.remove('hidden'); } const h = document.getElementById('mapper-hint'); if(h) h.classList.add('hidden'); } if(String(activeKey).startsWith('phrase_') && !document.getElementById('phrase-modal')?.classList.contains('hidden')) renderPhraseRebusBuilder(); if(String(activeKey).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder(); loadStep(curStep); }; r.readAsDataURL(e.target.files[0]); e.target.value = ''; }
+function handleImg(e) { if(!e.target.files[0]) return; const key = activeKey; const r = new FileReader(); r.onload=(ev)=>{ dbImg[key]=ev.target.result; if(key==='mapper_bg'){ const p = document.getElementById('mapper-preview'); if(p) { p.src=ev.target.result; p.classList.remove('hidden'); } const h = document.getElementById('mapper-hint'); if(h) h.classList.add('hidden'); } if(String(key).startsWith('phrase_') && !document.getElementById('phrase-modal')?.classList.contains('hidden')) renderPhraseRebusBuilder(); if(String(key).startsWith('hourra_') && !document.getElementById('hourra-modal')?.classList.contains('hidden')) hourraRenderBuilder(); loadStep(curStep); }; r.readAsDataURL(e.target.files[0]); e.target.value = ''; }
 function handleAud(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -3617,6 +3618,7 @@ function setPreviewMode(mode) {
 const HOURRA_TYPES = ['loto_directions', 'association', 'hourra_tense', 'hourra_memory', 'hourra_timeline'];
 const hourraIsType = type => HOURRA_TYPES.includes(type);
 let hourraData = makeDefaultHourraData();
+hourraIsolateAssets(hourraData, dbImg, dbAud);
 let hourraEditorType = 'loto_directions';
 let hourraEditorLevel = 'facile';
 let hourraSelectedToken = '';
@@ -3928,8 +3930,10 @@ function hourraVerifyTimeline() {
 function hourraSolutions(type=getCurrentType(),level=curLvl) {
     const d=hourraLevelData(type,level);
     const line=(label,visual='')=>`<div class="hourra-solution-row">${visual}<span>${hourraEsc(label)}</span></div>`;
-    if(lotoIsEasy(type,level))return `<div class="loto-solutions-board" id="loto-solutions-board">${lotoSolutionMarkup(d,0)}</div>`;
-    if(type==='association')return (d.items||[]).map(it=>`<div class="hourra-solution-row">${associationPrompt(d,it)}<span>${associationAnswer(associationChoices(d).find(o=>o.id===associationCorrect(d,it))||{})}</span></div>`).join('');
+    if(lotoIsEasy(type,level)||type==='association')return `<div class="pair-solutions-grid" style="--pair-count:${Math.max(1,d.items?.length||0)}">${(d.items||[]).map((it,i)=>{
+        const visual=type==='association'?`<div class="pair-link">${associationPrompt(d,it)}<span class="pair-arrow" aria-hidden="true">&#8594;</span><div class="pair-answer">${associationAnswer(associationChoices(d).find(o=>o.id===associationCorrect(d,it))||{})}</div></div>`:lotoAssignments(it).map(p=>{const sign=d.signs?.[Number(p.sign)];return `<div class="pair-link"><div class="pair-answer">${lotoCharacter(d,p.token,'pair-image')}</div><span class="pair-arrow" aria-hidden="true">&#8594;</span><div class="pair-answer">${hourraImage(sign?.imageKey,sign?.label,'pair-image')}</div></div>`;}).join('');
+        return `<div class="pair-solution-card"><div class="pair-caption"><b>${i+1}.</b> ${type==='loto_directions'?hourraEsc(it.text):''}</div><div class="pair-links">${visual}</div></div>`;
+    }).join('')}</div>`;
     if(type==='loto_directions')return (d.items||[]).map(it=>{
         const sign=d.signs?.[Number(it.sign)],token=d.tokens?.find(t=>t.id===it.token);
         return line(level==='facile'?it.text:it.answer,`${hourraImage(token?.imageKey,token?.label,'hourra-solution-image')}${hourraImage(sign?.imageKey,sign?.label,'hourra-solution-image')}`);
@@ -3965,7 +3969,7 @@ function hourraAdd(group) {
     if(!d[group])d[group]=[];
     const id=`h${Date.now()}_${n}`;
     const type=hourraEditorType,level=hourraEditorLevel;
-    let row={id,text:'',imageKey:`hourra_${type}_${level}_${id}`,audioKey:`hourra_${type}_${level}_${id}_audio`};
+    let row={id,text:'',imageKey:`hourra_${type}_${level}__${id}`,audioKey:`hourra_${type}_${level}__${id}_audio`};
     if(type==='loto_directions')Object.assign(row,{sign:0,token:d.tokens?.[0]?.id||'',answer:''});
     if(type==='association')Object.assign(row,{visuals:[],answerId:'',choiceMode:'all',choiceCount:4,manual:[]});
     if(type==='hourra_tense'&&level==='facile')row.answer='present';
@@ -4350,7 +4354,7 @@ function lotoBuilderItem(d,it,i){
 function lotoEditorData(){return hourraLevelData('loto_directions',hourraEditorLevel);}
 function lotoAddMedia(group){
     const d=lotoEditorData(),id='loto_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
-    (d[group]||=[]).push({id,label:(group==='signs'?'Immagine ':'Personaggio ')+(d[group].length+1),imageKey:'hourra_'+id});hourraRenderBuilder();
+    (d[group]||=[]).push({id,label:(group==='signs'?'Immagine ':'Personaggio ')+(d[group].length+1),imageKey:`hourra_${hourraEditorType}_${hourraEditorLevel}__${id}`});hourraRenderBuilder();
 }
 function lotoRemoveMedia(group,i){
     const d=lotoEditorData(),v=d[group]?.[i];if(!v)return;
@@ -4370,6 +4374,29 @@ function lotoUpdateAssignment(i,j,field,value){const a=lotoEnsureAssignments(lot
 function lotoAddAssignment(i){const d=lotoEditorData(),a=lotoEnsureAssignments(d.items[i]),t=d.tokens.find(t=>!a.some(p=>p.token===t.id));if(t){a.push({token:t.id,sign:0});hourraRenderBuilder();}}
 function lotoRemoveAssignment(i,j){const a=lotoEnsureAssignments(lotoEditorData().items[i]);if(a.length>1){a.splice(j,1);hourraRenderBuilder();}}
 
+// Each activity/level owns its media keys. Copy legacy assets without deleting originals.
+function hourraIsolateAssets(data, images, audio, settings={}) {
+    for (const type of ['loto_directions','association']) {
+        for (const level of ['facile','difficile']) {
+            const d=data[type]?.[level]; if(!d) continue;
+            if(type==='association') associationNormalize(d);
+            const prefix=`hourra_${type}_${level}__`;
+            const visit=(node)=>{
+                if(!node || typeof node!=='object') return;
+                for(const [field,value] of Object.entries(node)) {
+                    if((field==='imageKey'||field==='audioKey') && typeof value==='string' && value && !value.startsWith(prefix)) {
+                        const key=prefix+value;
+                        const store=field==='imageKey'?images:audio;
+                        if(store[key]===undefined && store[value]!==undefined) store[key]=store[value];
+                        if(field==='audioKey' && settings[key]===undefined && settings[value]!==undefined) settings[key]=structuredClone(settings[value]);
+                        node[field]=key;
+                    } else if(value && typeof value==='object') visit(value);
+                }
+            };
+            visit(d);
+        }
+    }
+}
 function associationEmpty(){return {visuals:[],choices:[],items:[]};}
 function associationNormalize(d){
  if(!d.visuals){d.visuals=[...(d.tokens||[]),...(d.signs||[])].map((v,i)=>({...v,id:'visual_'+i}));
@@ -4384,10 +4411,21 @@ function associationPrompt(d,it){associationNormalize(d);return `<div class="hou
 function associationAnswer(o){return o.kind==='image'?hourraImage(o.imageKey,o.label,'hourra-choice-image'):hourraEsc(o.label);}
 function associationOptions(d,it){const all=associationChoices(d),correct=all.find(o=>o.id===it.answerId),others=all.filter(o=>o!==correct);let list=it.choiceMode==='manual'?others.filter(o=>(it.manual||[]).includes(o.id)):it.choiceMode==='random'?hourraShuffle(others).slice(0,Math.max(1,Number(it.choiceCount)||4)-1):others;return hourraShuffle([...(correct?[correct]:[]),...list]);}
 function associationData(){return associationNormalize(hourraLevelData('association',hourraEditorLevel));}
-function associationAdd(group){const d=associationData(),id='a'+Date.now()+'_'+Math.random().toString(36).slice(2,7);d[group].push({id,label:'',kind:'text',imageKey:'hourra_'+id});hourraRenderBuilder();}
+function associationAdd(group){const d=associationData(),id='a'+Date.now()+'_'+Math.random().toString(36).slice(2,7);d[group].push({id,label:'',kind:'text',imageKey:`hourra_${hourraEditorType}_${hourraEditorLevel}__${id}`});hourraRenderBuilder();}
 function associationRemove(group,i){const d=associationData(),id=d[group][i].id;d[group].splice(i,1);d.items.forEach(it=>{it.visuals=(it.visuals||[]).filter(v=>v!==id);it.manual=(it.manual||[]).filter(v=>v!==id);if(it.answerId===id)it.answerId='';});hourraRenderBuilder();}
 function associationSet(i,field,value){associationData().items[i][field]=value;hourraRenderBuilder();}
 function associationToggle(i,field,id,checked){const it=associationData().items[i],a=new Set(it[field]||[]);checked?a.add(id):a.delete(id);it[field]=[...a];}
 function associationBuilder(d){associationNormalize(d);return ['visuals','choices'].map(group=>`<h4>${group==='visuals'?'Immagini disponibili':'Risposte disponibili'}</h4><div class="hourra-editor-media-grid">${d[group].map((v,i)=>`<div class="hourra-editor-media">${hourraInput('Etichetta',group,i,'label',v.label,'onchange="hourraRenderBuilder()"')}${group==='choices'?`<select onchange="hourraUpdate('choices',${i},'kind',this.value);hourraRenderBuilder()"><option value="text" ${v.kind!=='image'?'selected':''}>Testo</option><option value="image" ${v.kind==='image'?'selected':''}>Immagine</option></select>`:''}${group==='visuals'||v.kind==='image'?hourraAssetEditor(v.imageKey,v.label):''}<button class="loto-editor-delete" onclick="associationRemove('${group}',${i})">Elimina</button></div>`).join('')}</div><button class="hourra-editor-add" onclick="associationAdd('${group}')">+ Aggiungi ${group==='visuals'?'immagine':'risposta'}</button>`).join('');}
 function associationItem(d,it,i){associationNormalize(d);const checks=(group,field)=>d[group].map(v=>`<label><input type="checkbox" ${(it[field]||[]).includes(v.id)?'checked':''} onchange="associationToggle(${i},'${field}','${hourraEsc(v.id)}',this.checked)"> ${hourraEsc(v.label||v.id)}</label>`).join('');return `${hourraInput('Testo / audio','items',i,'text',it.text)}${hourraAssetEditor(it.audioKey,'Audio',true)}<div class="association-editor-checks"><b>Immagini dello step</b>${checks('visuals','visuals')}</div>${hourraSelect('Risposta corretta','items',i,'answerId',[['','Seleziona'],...d.choices.map(v=>[v.id,v.label||v.id])],it.answerId)}<label>Risposte visibili<select onchange="associationSet(${i},'choiceMode',this.value)">${[['all','Tutte'],['random','Casuali'],['manual','Manuali']].map(([v,t])=>`<option value="${v}" ${(it.choiceMode||'all')===v?'selected':''}>${t}</option>`).join('')}</select></label>${it.choiceMode==='random'?`<label>Numero risposte<input type="number" min="2" value="${Number(it.choiceCount)||4}" onchange="associationSet(${i},'choiceCount',this.value)"></label>`:''}${it.choiceMode==='manual'?`<div class="association-editor-checks"><b>Distrattori (la risposta corretta è sempre inclusa)</b>${checks('choices','manual')}</div>`:''}`;}
 function associationValidate(d){associationNormalize(d);if(!d.items.length)return 'Aggiungi almeno un item.';for(const [i,it] of d.items.entries()){if(!it.visuals?.length||it.visuals.some(id=>!hourraAsset(d.visuals.find(v=>v.id===id)?.imageKey)))return `Item ${i+1}: carica e seleziona almeno una immagine.`;if(!d.choices.some(o=>o.id===it.answerId))return `Item ${i+1}: seleziona la risposta corretta.`;const opts=associationOptions(d,it);if(opts.length<2)return `Item ${i+1}: servono almeno due risposte.`;if(opts.some(o=>o.kind==='image'?!hourraAsset(o.imageKey):!o.label.trim()))return `Item ${i+1}: completa le risposte.`;}return '';}
+
+function fitPairSolutions(){
+ const grid=document.querySelector('#end-screen.solutions-visible .pair-solutions-grid');if(!grid)return;
+ const n=grid.children.length;if(!n)return;
+ const w=grid.clientWidth,h=grid.clientHeight;if(!w||!h)return;
+ let best=-1,cols=1;
+ for(let c=1;c<=n;c++){const r=Math.ceil(n/c),cw=(w-6*(c-1))/c,ch=(h-6*(r-1))/r;const score=Math.min(cw/1.5,ch)*(r>2?.88:1);if(score>best){best=score;cols=c;}}
+ grid.style.setProperty('--pair-cols',cols);grid.style.setProperty('--pair-rows',Math.ceil(n/cols));
+}
+window.addEventListener('resize',fitPairSolutions);
+if(typeof ResizeObserver!=='undefined')window.addEventListener('load',()=>{const el=document.getElementById('exercise-preview')||document.getElementById('end-screen');if(el)new ResizeObserver(fitPairSolutions).observe(el);});
