@@ -2232,3 +2232,5 @@ body:has(> .exercise-player) > .exercise-player {
 }
 /* Keep targets usable when the available height is exceptionally small. */
 .loto-layout {min-height:var(--loto-min-height,0px);}
+
+.association-prompt {flex-wrap:wrap; gap:12px;} .association-prompt .hourra-prompt-image {max-width: min(220px, 42vw); object-fit:contain;} .association-editor-checks {display:flex;flex-direction:column;gap:6px;} .hourra-association .hourra-choice-image {max-height:100px;max-width:100%;object-fit:contain;}
