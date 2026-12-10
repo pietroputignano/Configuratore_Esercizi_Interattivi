@@ -1485,7 +1485,7 @@ function startGame(freshAttempt = false) {
             if (Array.isArray(saved.status) && saved.status.length === status.length) status = saved.status.slice();
             if (Array.isArray(saved.errorTracker)) errorTracker = saved.errorTracker.slice();
             if (Number.isInteger(saved.step)) initialStep = Math.max(0, Math.min(saved.step, Math.max(0, items.length - 1)));
-            if(hourraIsType(type) && (hourraIsBoard(type,curLvl)||lotoIsEasy(type,curLvl)||type==='image_mystere') && saved.hourraBoard) {
+            if(hourraIsType(type) && (hourraIsBoard(type,curLvl)||lotoIsEasy(type,curLvl)||type==='image_mystere'||type==='hourra_memory') && saved.hourraBoard) {
                 hourraBoardState=saved.hourraBoard;
                 if(type==='memory_cartes') {hourraBoardState.open=[];hourraBoardState.locked=false;}
             }
@@ -2337,7 +2337,7 @@ function loadStep(idx) {
     curStep = idx; renderNav();
     refreshActivityAudioPanels();
     if (isPlayerMode() && window.BSMART_SCORM) {
-        window.BSMART_SCORM.saveState({ level: curLvl, step: curStep, status: status, errorTracker: errorTracker, ...(lotoIsEasy()?{hourraBoard:hourraBoardState}:{}) });
+        window.BSMART_SCORM.saveState({ level: curLvl, step: curStep, status: status, errorTracker: errorTracker, ...((lotoIsEasy()||getCurrentType()==='hourra_memory')?{hourraBoard:hourraBoardState}:{}) });
     }
     const stage = document.getElementById('main-content'); const pool = document.getElementById('pool');
     const type = getCurrentType();
@@ -3727,7 +3727,7 @@ function hourraPlayAudio() {
 }
 function hourraSaveProgress() {
     if(isPlayerMode() && window.BSMART_SCORM) window.BSMART_SCORM.saveState({level:curLvl,step:curStep,status,errorTracker,
-        hourraBoard:(hourraIsBoard()||lotoIsEasy()||getCurrentType()==='image_mystere')?JSON.parse(JSON.stringify(hourraBoardState)):null});
+        hourraBoard:(hourraIsBoard()||lotoIsEasy()||getCurrentType()==='image_mystere'||getCurrentType()==='hourra_memory')?JSON.parse(JSON.stringify(hourraBoardState)):null});
 }
 function hourraRecordError() {
     errorTracker[Math.min(curStep,errorTracker.length-1)]=(errorTracker[Math.min(curStep,errorTracker.length-1)]||0)+1;
@@ -3826,7 +3826,7 @@ function hourraRenderStep(stage,pool) {
             html=`<div class="hourra-toolbar">${play}${progress}</div>${quizMode(d,it)==='hotspot'?quizHotMarkup(d,it):itemImage+`<div class="hourra-tense-choices">${quizSigns(d,it).map(s=>`<button class="hourra-answer hourra-tense-sign" onclick="hourraSelectAnswer('${hourraEsc(s.id)}',this)">${hourraImage(s.imageKey,s.label,'hourra-prompt-image')}<strong>${hourraEsc(s.label)}</strong></button>`).join('')}</div>`}`;
     }else if(type==='hourra_memory'||type==='memory_cartes'){
         if(type==='hourra_memory'){
-            const options=hourraLevelData().items||[];
+            const options=memoryQuizOptions(d);
             html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-image-choice-grid">${options.map(p=>`<button type="button" class="hourra-answer hourra-image-answer" onclick="hourraSelectAnswer('${hourraEsc(p.id)}',this)">${hourraImage(p.imageKey,p.text,'hourra-choice-image')}</button>`).join('')}</div>`;
         }else{
             const pairs=d.pairs||[];
@@ -4008,6 +4008,7 @@ function hourraRenderBuilder() {
         if(level==='difficile')html+=`<h4>Etichette disponibili (una per riga)</h4><textarea class="hourra-editor-labels" oninput="hourraUpdateLabels(this.value)">${hourraEsc((d.labels||[]).join('\n'))}</textarea>`;
     }
     if(type==='hourra_tense')html+=quizGeneralEditor(d);
+    if(type==='hourra_memory')html+=memoryQuizOrderEditor(d);
     if(false)html+=`<h4>Immagine di fondo da svelare</h4>${hourraAssetEditor(d.backgroundKey,'Immagine di fondo')}`;
     const group=(type==='memory_cartes')?'pairs':(type==='hourra_timeline'&&level==='facile'?'events':'items');
     html+=`<h4>${group==='pairs'?'Coppie':group==='events'?'Eventi in ordine cronologico':'Item'} (${d[group]?.length||0})</h4><div class="hourra-editor-rows">`;
@@ -4475,3 +4476,24 @@ function memoryMigrate(cfg){const old=hourraData.hourra_memory||{};if(!hourraDat
 function memoryFace(p,side){memoryNormalize(p);return p[side+'Kind']==='image'?hourraImage(p[side+'ImageKey'],p[side+'Text'],'hourra-memory-image'):`<span>${hourraEsc(p[side+'Text'])}</span>`;}
 function memoryPlay(p,side){if(!p)return;const src=hourraAsset(p[side+'AudioKey'],true);if(hourraAudio){hourraAudio.pause();hourraAudio=null;}if(src){hourraAudio=new Audio(src);hourraAudio.play().catch(()=>{});}}
 function memoryEditor(p,i){memoryNormalize(p);return ['left','right'].map((side,j)=>`<div><b>Carta ${j+1}</b><select onchange="hourraUpdate('pairs',${i},'${side}Kind',this.value);hourraRenderBuilder()"><option value="image" ${p[side+'Kind']==='image'?'selected':''}>Immagine</option><option value="text" ${p[side+'Kind']==='text'?'selected':''}>Testo</option></select>${hourraInput('Testo / descrizione','pairs',i,side+'Text',p[side+'Text'])}${p[side+'Kind']==='image'?hourraAssetEditor(p[side+'ImageKey'],'Immagine'):''}${hourraAssetEditor(p[side+'AudioKey'],'Audio facoltativo',true)}</div>`).join('');}
+
+function memoryQuizIds(d){const ids=(d.items||[]).map(p=>p.id);return [...new Set([...(d.tileOrder||[]).filter(id=>ids.includes(id)),...ids])];}
+function memoryQuizOptions(d){
+    const items=d.items||[],ids=items.map(p=>p.id),mode=d.tileOrderMode||'random';
+    const desired=mode==='custom'?memoryQuizIds(d):ids;
+    const signature=JSON.stringify([curLvl,mode,desired]);
+    const old=hourraBoardState.quizOrder;
+    if(mode!=='random'){
+        hourraBoardState.quizOrder=[...desired];
+    }else if(hourraBoardState.quizOrderSignature!==signature||!Array.isArray(old)||old.length!==ids.length||new Set(old).size!==ids.length||old.some(id=>!ids.includes(id))){
+        const shuffled=hourraShuffle(ids);
+        if(shuffled.length>1&&shuffled.every((id,i)=>id===ids[i]))shuffled.push(shuffled.shift());
+        hourraBoardState.quizOrder=shuffled;
+    }
+    hourraBoardState.quizOrderSignature=signature;
+    return hourraBoardState.quizOrder.map(id=>items.find(p=>p.id===id)).filter(Boolean);
+}
+function memoryQuizInvalidate(){delete hourraBoardState.quizOrder;delete hourraBoardState.quizOrderSignature;}
+function memoryQuizOrderMode(v){const d=hourraLevelData(hourraEditorType,hourraEditorLevel);d.tileOrderMode=v;memoryQuizInvalidate();hourraRenderBuilder();}
+function memoryQuizMove(from,to){const d=hourraLevelData(hourraEditorType,hourraEditorLevel),a=memoryQuizIds(d);if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=a.length||to>=a.length)return; a.splice(to,0,a.splice(from,1)[0]);d.tileOrder=a;memoryQuizInvalidate();hourraRenderBuilder();}
+function memoryQuizOrderEditor(d){const mode=d.tileOrderMode||'random';return `<h4>Ordine di visualizzazione delle tessere</h4><label class="hourra-editor-field"><select onchange="memoryQuizOrderMode(this.value)">${[['insertion','Ordine di inserimento'],['random','Ordine casuale'],['custom','Ordine personalizzato']].map(([v,t])=>`<option value="${v}" ${mode===v?'selected':''}>${t}</option>`).join('')}</select></label><p class="hourra-editor-note">L'ordine degli audio non cambia.</p>${mode==='custom'?`<div class="memory-quiz-order">${memoryQuizIds(d).map((id,i)=>{const p=d.items.find(x=>x.id===id);return `<div class="memory-quiz-order-tile" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${i}');event.dataTransfer.effectAllowed='move'" ondragover="event.preventDefault()" ondrop="event.preventDefault();memoryQuizMove(Number(event.dataTransfer.getData('text/plain')),${i})">${hourraImage(p.imageKey,p.text,'hourra-editor-thumb')}<span>${i+1}. ${hourraEsc(p.text)}</span><div><button type="button" onclick="memoryQuizMove(${i},${i-1})" ${i===0?'disabled':''}>↑</button><button type="button" onclick="memoryQuizMove(${i},${i+1})" ${i===memoryQuizIds(d).length-1?'disabled':''}>↓</button></div></div>`;}).join('')}</div>`:''}`;}
