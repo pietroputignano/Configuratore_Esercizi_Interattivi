@@ -2234,3 +2234,19 @@ body:has(> .exercise-player) > .exercise-player {
 .loto-layout {min-height:var(--loto-min-height,0px);}
 
 .association-prompt {flex-wrap:wrap; gap:12px;} .association-prompt .hourra-prompt-image {max-width: min(220px, 42vw); object-fit:contain;} .association-editor-checks {display:flex;flex-direction:column;gap:6px;} .hourra-association .hourra-choice-image {max-height:100px;max-width:100%;object-fit:contain;}
+
+/* v51: compact overview of Loto and Association solutions only. */
+#end-screen.solutions-visible:has(.pair-solutions-grid) {overflow:hidden;}
+#end-screen.solutions-visible:has(.pair-solutions-grid) #end-score > div {display:flex;flex-direction:column;flex:1;min-height:0;}
+#end-screen.solutions-visible:has(.pair-solutions-grid) .solutions-viewport-list {display:flex;flex:1;min-height:0;max-height:none;overflow:hidden;padding:5px!important;}
+.solutions-viewport-list:has(.pair-solutions-grid) > li,.hourra-solutions:has(.pair-solutions-grid) {display:flex;flex:1;min-width:0;min-height:0;width:100%;}
+.pair-solutions-grid {display:grid;flex:1;min-width:0;min-height:0;gap:6px;grid-template-columns:repeat(var(--pair-cols,2),minmax(0,1fr));grid-template-rows:repeat(var(--pair-rows,2),minmax(0,1fr));}
+.pair-solution-card {container-type:size;display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #c9d9e9;border-radius:10px;background:white;padding:4px;gap:3px;}
+.pair-caption {font-size:clamp(8px,7cqw,15px);line-height:1.12;color:#163c74;text-align:center;overflow-wrap:anywhere;}
+.pair-links {display:flex;flex-direction:column;flex:1;min-height:0;gap:3px;}
+.pair-link {display:flex;align-items:center;justify-content:center;flex:1;min-height:0;min-width:0;gap:3px;}
+.pair-answer,.pair-link .association-prompt {display:flex;align-items:center;justify-content:center;flex:1;min-width:0;min-height:0;height:100%;font-size:clamp(8px,8cqw,17px);line-height:1.1;text-align:center;overflow-wrap:anywhere;}
+.pair-link .association-prompt {flex-wrap:nowrap;gap:2px;}
+.pair-link img,.pair-link .association-prompt .hourra-prompt-image {width:100%;height:100%;min-width:0;max-width:100%;max-height:100%;object-fit:contain;flex:1 1 0;}
+.pair-arrow {color:#0169B3;font-weight:bold;font-size:clamp(10px,9cqw,22px);flex:none;}
+.pair-link .hourra-image-placeholder {font-size:inherit;min-width:0;max-width:100%;overflow-wrap:anywhere;}
