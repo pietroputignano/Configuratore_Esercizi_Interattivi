@@ -2273,3 +2273,25 @@ body:has(> .exercise-player) > .exercise-player {
 .hourra-card[style*="--memory-card-color"].hourra-flipped {background:#fff;border-color:var(--memory-card-color);box-shadow:inset 0 0 0 3px var(--memory-card-color);}
 
 .memory-back-editor{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}.memory-back-editor>div{display:grid;gap:8px}.hourra-memory-grid[data-memory-shape]{width:100%;height:auto;flex:0 0 auto;grid-template-columns:repeat(var(--memory-cols,4),var(--memory-w,60px));grid-template-rows:repeat(var(--memory-rows,4),var(--memory-h,60px));gap:6px;justify-content:center;align-content:center}.hourra-memory-grid[data-memory-shape] .hourra-card{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;position:relative;overflow:hidden;padding:5px}.hourra-memory-grid[data-memory-shape] .hourra-card>img{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);object-fit:contain;min-width:0;min-height:0}.hourra-memory-grid[data-memory-shape] .hourra-card>span{max-width:100%;max-height:100%;overflow:auto;overflow-wrap:anywhere;white-space:normal}.hourra-memory-grid[data-memory-shape] .hourra-card-back{font-size:clamp(12px,2.5cqw,30px)}
+/* v61: independent timeline and simple quiz */
+.hourra-hourra_timeline .hourra-event-tile small,.hourra-hourra_timeline .hourra-timeline-slot small{font-size:min(var(--timeline-text),5vw);line-height:1.15;overflow-wrap:anywhere;}
+.hourra-hourra_timeline .hourra-event-bank{overflow:auto;align-content:start;}
+.hourra-hourra_timeline .hourra-timeline{grid-template-columns:repeat(var(--timeline-count),minmax(100px,1fr));gap:8px;flex:0 0 auto;overflow-x:auto;isolation:isolate;padding:4px 12px 8px;box-sizing:border-box;}
+.hourra-hourra_timeline .hourra-timeline-line{display:none;}
+.timeline-position{display:grid;grid-template-rows:clamp(65px,18vh,155px) 28px auto;justify-items:center;min-width:0;position:relative;}
+.timeline-position:before{content:'';position:absolute;top:calc(clamp(65px,18vh,155px) + 12px);left:-4px;right:-4px;height:4px;background:var(--theme-color,#e5a333);z-index:-1;}
+.timeline-position:last-child:after{content:'';position:absolute;right:-7px;top:calc(clamp(65px,18vh,155px) + 7px);border-left:10px solid var(--theme-color,#e5a333);border-top:7px solid transparent;border-bottom:7px solid transparent;}
+.hourra-hourra_timeline .hourra-timeline-slot{width:100%;height:100%;min-height:0;border:2px dashed var(--theme-color,#e5a333);overflow:hidden;}
+.hourra-hourra_timeline .hourra-timeline-slot .hourra-event-image{min-height:0;flex:1;max-height:70%;}
+.hourra-hourra_timeline .hourra-slot-number,.timeline-solution-number{background:var(--theme-color,#e5a333);color:#fff;border-radius:50%;width:25px;height:25px;display:grid;place-items:center;font-size:15px;align-self:center;z-index:1;}
+.timeline-label{font-size:min(var(--timeline-label),4.5vw);text-align:center;overflow-wrap:anywhere;}
+.hourra-quiz_simple .hourra-phrase-options .hourra-answer{font-size:min(var(--simple-answer),5vw);line-height:1.2;overflow-wrap:anywhere;}
+.hourra-quiz_simple .hourra-timeline-question{flex-direction:column;gap:6px;}
+.hourra-quiz_simple .hourra-timeline-main-image{flex:1;min-height:0;}
+.simple-question{font-size:min(var(--simple-question),5vw);text-align:center;flex-shrink:0;}
+.hourra-solutions:has(.timeline-solutions){display:block;width:100%;}
+.timeline-solutions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;}
+.timeline-solution{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid #dce5ef;border-radius:10px;padding:8px;min-width:0;text-align:center;overflow-wrap:anywhere;font-size:min(var(--timeline-solution),5vw);line-height:1.2;}
+.timeline-solution-image{width:100%;height:clamp(75px,18vh,180px);object-fit:contain;}
+.simple-solutions .timeline-solution span{font-weight:700;color:#24734a;}
+@media(max-width:700px){.timeline-solutions{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}.timeline-solution{padding:5px;}}
