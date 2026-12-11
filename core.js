@@ -13,7 +13,8 @@ const types = [
     {id: 'image_mystere', n: 'Image mystère (Immagine nascosta)'},
     {id: 'hourra_memory', n: 'Memory quiz'},
     {id: 'memory_cartes', n: 'Memory cartes'},
-    {id: 'hourra_timeline', n: 'Hourra 3 — Ligne du temps'}
+    {id: 'hourra_timeline', n: 'Ligne du temps (Linea del tempo)'},
+    {id: 'quiz_simple', n: 'Quiz simple (Quiz semplice)'}
 ];
 
 let items = [], dbImg = {}, dbAud = {}, curStep = 0, curLvl = 'facile', status = [], activeKey = "";
@@ -424,6 +425,7 @@ function syncPlayerConfig() {
     associationMigrate(GAME_CONFIG);
     mysteryMigrate(GAME_CONFIG);
     memoryMigrate(GAME_CONFIG);
+    timelineMigrate(GAME_CONFIG);
     hourraIsolateAssets(hourraData, GAME_CONFIG.images ||= {}, GAME_CONFIG.audio ||= {}, GAME_CONFIG.activityAudioSettings ||= {});
 
     const badge = document.getElementById('res-badge');
@@ -2353,6 +2355,7 @@ function loadStep(idx) {
         if (resConsigne && conInput) resConsigne.innerText = conInput.value.trim() !== '' ? conInput.value : conInput.placeholder;
     }
     
+    if(resConsigne)resConsigne.style.fontSize=type==='quiz_simple'?`min(${timelineSize(hourraLevelData().instructionSize,20)}px, 5vw)`:'';
     // Restore the pool to its permanent position BEFORE clearing the stage.
     // In Domino the pool is temporarily moved inside the stage; clearing first
     // detached it from the document and made the board and side tiles disappear.
@@ -3620,7 +3623,7 @@ function setPreviewMode(mode) {
    All editorial images/audio are uploaded in the builder.
    This module runs unchanged in the editor preview and SCORM 2004.
    ============================================================= */
-const HOURRA_TYPES = ['loto_directions', 'association', 'image_mystere', 'hourra_tense', 'hourra_memory', 'memory_cartes', 'hourra_timeline'];
+const HOURRA_TYPES = ['loto_directions', 'association', 'image_mystere', 'hourra_tense', 'hourra_memory', 'memory_cartes', 'hourra_timeline', 'quiz_simple'];
 const hourraIsType = type => HOURRA_TYPES.includes(type);
 let hourraData = makeDefaultHourraData();
 memoryMigrate();
@@ -3692,7 +3695,8 @@ function makeDefaultHourraData() {
         image_mystere:{facile:{items:[mysteryNew('facile',tensePairs)]},difficile:{items:[mysteryNew('difficile',tensePairs)]}},
         hourra_memory: {facile:{items:memoryEasy},difficile:{items:structuredClone(memoryEasy)}},
         memory_cartes: {facile:{pairs:structuredClone(memoryPairs)},difficile:{pairs:memoryPairs}},
-        hourra_timeline: {facile:{events},difficile:{items:hardTimeline}}
+        hourra_timeline: {facile:{events},difficile:{events:structuredClone(events)}},
+        quiz_simple:{facile:{items:structuredClone(hardTimeline)},difficile:{items:hardTimeline}}
     };
 }
 function hourraLevelData(type=getCurrentType(), level=curLvl) { return hourraData[type]?.[level] || {}; }
@@ -3700,7 +3704,7 @@ function hourraSteps(type=getCurrentType(),level=curLvl) {
     const d=hourraLevelData(type,level);
     if(false ||
        (type==='memory_cartes') ||
-       (type==='hourra_timeline' && level==='facile')) return ['board'];
+       (type==='hourra_timeline')) return ['board'];
     return (d.items||[]).map((it,i)=>String(it.id ?? `step_${i}`));
 }
 function hourraIsBoard(type=getCurrentType(),level=curLvl) {return hourraSteps(type,level).length===1 && hourraSteps(type,level)[0]==='board';}
@@ -3761,7 +3765,7 @@ function hourraSelectAnswer(value,el) {
     let correct=false;
     if(type==='hourra_tense') correct=String(quizMode(d,it)==='hotspot'?it.hotAnswer:it.answer)===String(value);
     else if(type==='hourra_memory')correct=String(it.id)===String(value);
-    else if(type==='hourra_timeline')correct=Number(it.correct)===Number(value);
+    else if(type==='quiz_simple')correct=Number(it.correct)===Number(value);
     else if(type==='association')correct=associationCorrect(d,it)===value;
     else if(type==='loto_directions')correct=String(it.answer).trim()===String(value).trim();
     hourraFeedback(correct,el);
@@ -3837,28 +3841,28 @@ function hourraRenderStep(stage,pool) {
                 return `<button type="button" class="hourra-card hourra-card-type-${c.kind} ${shown?'hourra-flipped':''} ${hourraBoardState.matched.includes(c.id)?'hourra-card-matched':''}" style="--memory-card-color:${memoryCardColor(d,c.kind)};--memory-card-ink:${memoryCardInk(memoryCardColor(d,c.kind))}" data-card="${i}" onclick="hourraFlipCard(${i})" ${hourraBoardState.matched.includes(c.id)?'disabled':''}>${shown?memoryFace(p,c.kind):memoryBack(d,c.kind)}</button>`;
             }).join('')}</div>`;
         }
-    }else if(type==='hourra_timeline'){
-        if(curLvl==='facile'){
+    }else if(type==='hourra_timeline'||type==='quiz_simple'){
+        if(type==='hourra_timeline'){
             if(!Array.isArray(hourraBoardState.placements))hourraBoardState={placements:Array((d.events||[]).length).fill(null)};
             const events=d.events||[],placed=new Set(hourraBoardState.placements.filter(Boolean));
             const bank=hourraShuffle(events.filter(e=>!placed.has(e.id)));
-            html=`<p class="hourra-hint">Glisse les images sur la ligne du temps, ou choisis une image puis une case.</p><div id="hourra-event-bank" class="hourra-event-bank">${bank.map(e=>`<button type="button" class="hourra-event-tile" data-event="${hourraEsc(e.id)}" onclick="hourraChooseEvent('${hourraEsc(e.id)}')">${hourraImage(e.imageKey,e.text,'hourra-event-image')}<small>${hourraEsc(e.text)}</small></button>`).join('')}</div><div class="hourra-timeline"><div class="hourra-timeline-line"></div>${hourraBoardState.placements.map((id,i)=>{
+            html=`<p class="hourra-hint">Glisse les images sur la ligne du temps, ou choisis une image puis une case.</p><div id="hourra-event-bank" class="hourra-event-bank">${bank.map(e=>`<button type="button" class="hourra-event-tile" data-event="${hourraEsc(e.id)}" onclick="hourraChooseEvent('${hourraEsc(e.id)}')">${hourraImage(e.imageKey,e.text,'hourra-event-image')}<small>${hourraEsc(e.text)}</small></button>`).join('')}</div><div class="hourra-timeline" style="--timeline-count:${Math.max(1,events.length)};${timelineStyle(d)}"><div class="hourra-timeline-line"></div>${hourraBoardState.placements.map((id,i)=>{
                 const e=events.find(e=>e.id===id);
-                return `<button type="button" class="hourra-timeline-slot" data-slot="${i}" onclick="hourraPlaceEvent(${i})"><span class="hourra-slot-number">${i+1}</span>${e?hourraImage(e.imageKey,e.text,'hourra-event-image'):'<span>+</span>'}</button>`;
+                return `<div class="timeline-position"><button type="button" class="hourra-timeline-slot" data-slot="${i}" onclick="hourraPlaceEvent(${i})">${e?hourraImage(e.imageKey,e.text,'hourra-event-image')+`<small>${hourraEsc(e.text)}</small>`:'<span>+</span>'}</button><span class="hourra-slot-number">${i+1}</span><span class="timeline-label">${hourraEsc(events[i]?.timelineLabel||'')}</span></div>`;
             }).join('')}</div><button type="button" class="hourra-verify" onclick="hourraVerifyTimeline()">VÉRIFIER</button>`;
         }else{
             if(!it){stage.innerHTML='<p>Ajoute des questions dans le constructeur.</p>';return;}
-            html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-timeline-question">${hourraImage(it.imageKey,'Image de la question','hourra-timeline-main-image')}</div><div class="hourra-phrase-options">${(it.options||[]).map((opt,i)=>`<button class="hourra-answer" type="button" onclick="hourraSelectAnswer(${i},this)">${hourraEsc(opt)}</button>`).join('')}</div>`;
+            html=`<div class="hourra-toolbar">${play}${progress}</div><div class="hourra-timeline-question">${hourraImage(it.imageKey,'Image de la question','hourra-timeline-main-image')}${it.text?`<div class="simple-question">${hourraEsc(it.text)}</div>`:''}</div><div class="hourra-phrase-options">${(it.options||[]).map((opt,i)=>`<button class="hourra-answer" type="button" onclick="hourraSelectAnswer(${i},this)">${hourraEsc(opt)}</button>`).join('')}</div>`;
         }
     }
-    stage.innerHTML=`<div class="hourra-activity hourra-${type} hourra-${curLvl}">${html}<p id="hourra-feedback" class="hourra-feedback" aria-live="polite"></p></div>`;
+    stage.innerHTML=`<div class="hourra-activity hourra-${type} hourra-${curLvl}" style="${timelineStyle(d)}">${html}<p id="hourra-feedback" class="hourra-feedback" aria-live="polite"></p></div>`;
     if(type==='image_mystere'&&it?.pairs?.length&&status[curStep]!=='completed'&&mysteryState(it).matched.length===it.pairs.length)mysteryFinish(it);
     if(type==='memory_cartes')memoryFit(stage);
     if(lotoIsEasy())lotoFitLayout(stage);
     if(type==='hourra_tense'&&curLvl==='difficile'&&hourraBoardState.selected){
         stage.querySelector(`.hourra-pair-left[data-id="${CSS.escape(hourraBoardState.selected)}"]`)?.classList.add('hourra-selected');
     }
-    if(type==='hourra_timeline'&&curLvl==='facile')hourraInitTimelineDrag();
+    if(type==='hourra_timeline')hourraInitTimelineDrag();
 }
 function hourraChoosePair(id) {
     if(hourraBoardState.matched?.includes(id))return;
@@ -3944,8 +3948,7 @@ function hourraSolutions(type=getCurrentType(),level=curLvl) {
     if(type==='hourra_tense')return `<div class="pair-solutions-grid">${(d.items||[]).map(it=>{const sign=quizSigns(d,it).find(v=>v.id===it.answer);return `<div class="pair-solution-card"><div class="pair-link"><div class="pair-answer">${quizMode(d,it)==='hotspot'?quizHotMarkup(d,it,true):hourraImage(sign?.imageKey,sign?.label,'pair-image')}</div><div class="pair-answer">${hourraEsc(it.text)}</div></div></div>`;}).join('')}</div>`;
     if(type==='image_mystere')return `<div class="pair-solutions-grid">${(d.items||[]).flatMap(it=>it.pairs.map(p=>`<div class="pair-solution-card"><div class="pair-link"><div class="mystery-solution" style="background:${mysteryColor(it.leftColor,'#FF9B38')}">${mysteryFace(p,'left')}</div><div class="mystery-solution" style="background:${mysteryColor(it.rightColor,'#E966B7')}">${mysteryFace(p,'right')}</div></div></div>`)).join('')}</div>`;
     if(type==='hourra_memory'||type==='memory_cartes')return `<div class="memory-solutions">${(type==='hourra_memory'?d.items||[]:d.pairs||[]).map(p=>`<div class="memory-solution">${type==='hourra_memory'?hourraImage(p.imageKey,p.text,'hourra-memory-image')+`<span>${hourraEsc(p.text)}</span>`:memoryFace(p,'left')+memoryFace(p,'right')}</div>`).join('')}</div>`;
-    if(type==='hourra_timeline')return level==='facile'?(d.events||[]).map(e=>line(e.text,hourraImage(e.imageKey,e.text,'hourra-solution-image'))).join(''):
-        (d.items||[]).map(it=>line(it.options?.[it.correct]||'',hourraImage(it.imageKey,'','hourra-solution-image'))).join('');
+    if(type==='hourra_timeline'||type==='quiz_simple')return `<div class="timeline-solutions ${type==='quiz_simple'?'simple-solutions':''}" style="${timelineStyle(d)}">${(type==='hourra_timeline'?d.events||[]:d.items||[]).map((e,i)=>`<div class="timeline-solution"><b class="timeline-solution-number">${i+1}</b>${hourraImage(e.imageKey,e.text||'','timeline-solution-image')}${type==='quiz_simple'&&e.text?`<strong>${hourraEsc(e.text)}</strong>`:''}<span>${hourraEsc(type==='quiz_simple'?e.options?.[e.correct]||'':e.text)}</span></div>`).join('')}</div>`;
     return '';
 }
 
@@ -3978,7 +3981,7 @@ function hourraAdd(group) {
     if(type==='hourra_tense')row.answer=d.signs?.[0]?.id||'present';
     if(type==='image_mystere')row=mysteryNew(level,[]);
     if(group==='pairs')row=memoryNormalize({id,text:'',imageKey:`hourra_${type}_${level}__${id}`});
-    if(type==='hourra_timeline'&&level==='difficile')Object.assign(row,{options:['','',''],correct:0});
+    if(type==='quiz_simple')Object.assign(row,{options:['','',''],correct:0});
     d[group].push(row);hourraRenderBuilder();
 }
 function hourraRemove(group,i) {hourraLevelData(hourraEditorType,hourraEditorLevel)[group]?.splice(i,1);hourraRenderBuilder();}
@@ -3997,7 +4000,7 @@ function hourraRowHeader(group,i,label) {return `<div class="hourra-editor-row-h
 function hourraRenderBuilder() {
     const type=hourraEditorType,level=hourraEditorLevel,d=hourraLevelData(type,level);
     const title={association:'Association (Immagini / Etichette)',loto_directions:'Loto (Tombola)',hourra_tense:'Audio quiz',image_mystere:'Image mystère (Immagine nascosta)',
-        hourra_memory:'Memory quiz',memory_cartes:'Memory cartes',hourra_timeline:'Qu’est-ce qui s’est passé ?'}[type]||type;
+        hourra_memory:'Memory quiz',memory_cartes:'Memory cartes',hourra_timeline:'Ligne du temps (Linea del tempo)',quiz_simple:'Quiz simple (Quiz semplice)'}[type]||type;
     document.getElementById('hourra-builder-title').textContent=`${title} — ${level.toUpperCase()}`;
     let html='<p class="hourra-editor-note">I testi del documento sono precaricati. Carica i visual editoriali e, se disponibili, gli audio registrati. In mancanza di audio per un item viene utilizzata la voce francese del browser.</p>';
     if(lotoIsEasy(type,level)){
@@ -4012,7 +4015,8 @@ function hourraRenderBuilder() {
     if(type==='hourra_memory')html+=memoryQuizOrderEditor(d);
     if(type==='memory_cartes')html+=memoryColorEditor(d)+memoryBackEditor(d);
     if(false)html+=`<h4>Immagine di fondo da svelare</h4>${hourraAssetEditor(d.backgroundKey,'Immagine di fondo')}`;
-    const group=(type==='memory_cartes')?'pairs':(type==='hourra_timeline'&&level==='facile'?'events':'items');
+    if(type==='hourra_timeline'||type==='quiz_simple')html+=timelineEditor(d,type);
+    const group=(type==='memory_cartes')?'pairs':(type==='hourra_timeline'?'events':'items');
     html+=`<h4>${group==='pairs'?'Coppie':group==='events'?'Eventi in ordine cronologico':'Item'} (${d[group]?.length||0})</h4><div class="hourra-editor-rows">`;
     (d[group]||[]).forEach((it,i)=>{
         html+=`<div class="hourra-editor-item">${hourraRowHeader(group,i,group==='pairs'?'Coppia':group==='events'?'Evento':'Item')}<div class="hourra-editor-item-grid">`;
@@ -4041,11 +4045,13 @@ function hourraRenderBuilder() {
             html+=hourraAssetEditor(it.imageKey,it.text);
             html+=hourraAssetEditor(it.audioKey,'Audio item',true);
         }else if(type==='memory_cartes'){html+=memoryEditor(it,i);
-        }else if(type==='hourra_timeline'){
-            if(level==='facile'){
+        }else if(type==='hourra_timeline'||type==='quiz_simple'){
+            if(type==='hourra_timeline'){
                 html+=hourraInput('Evento (ordine cronologico)',group,i,'text',it.text);
+                html+=hourraInput('Etichetta temporale (facoltativa)',group,i,'timelineLabel',it.timelineLabel);
                 html+=hourraAssetEditor(it.imageKey,it.text);
             }else{
+                html+=hourraInput('Domanda (facoltativa)',group,i,'text',it.text);
                 html+=hourraAssetEditor(it.imageKey,'Immagine della domanda');
                 for(let j=0;j<3;j++)html+=hourraInput(`Frase ${j+1}`,group,i,`options.${j}`,it.options?.[j]||'');
                 html+=hourraSelect('Risposta corretta',group,i,'correct',[[0,'Frase 1'],[1,'Frase 2'],[2,'Frase 3']],it.correct);
@@ -4058,7 +4064,7 @@ function hourraRenderBuilder() {
 }
 
 function hourraDefaultConsigne(type,level) {
- const c={association:['Regarde et choisis la bonne réponse.','Regarde et choisis la bonne réponse.'],loto_directions:['Écoute et place le bon jeton sous la bonne image.','Écoute et place le bon jeton sous la bonne image.'],hourra_tense:['Écoute et choisis la bonne pancarte.','Écoute et choisis la bonne pancarte.'],image_mystere:['Choisis une carte orange et trouve la carte rose qui correspond.','Choisis une carte orange et trouve la carte rose qui correspond.'],hourra_memory:['Écoute et trouve l’image qui correspond.','Écoute et trouve l’image qui correspond.'],memory_cartes:['Retourne deux cartes et trouve les paires.','Retourne deux cartes et trouve les paires.'],hourra_timeline:['Regarde la ligne du temps et classe les événements du plus ancien au plus récent.','Regarde l’image et choisis la bonne phrase.']};
+ const c={association:['Regarde et choisis la bonne réponse.','Regarde et choisis la bonne réponse.'],loto_directions:['Écoute et place le bon jeton sous la bonne image.','Écoute et place le bon jeton sous la bonne image.'],hourra_tense:['Écoute et choisis la bonne pancarte.','Écoute et choisis la bonne pancarte.'],image_mystere:['Choisis une carte orange et trouve la carte rose qui correspond.','Choisis une carte orange et trouve la carte rose qui correspond.'],hourra_memory:['Écoute et trouve l’image qui correspond.','Écoute et trouve l’image qui correspond.'],memory_cartes:['Retourne deux cartes et trouve les paires.','Retourne deux cartes et trouve les paires.'],hourra_timeline:['Regarde la ligne du temps et classe les événements du plus ancien au plus récent.','Regarde la ligne du temps et classe les événements du plus ancien au plus récent.'],quiz_simple:['Regarde l’image et choisis la bonne phrase.','Regarde l’image et choisis la bonne phrase.']};
  return (c[type]||['',''])[level==='facile'?0:1];
 }
 
@@ -4384,7 +4390,7 @@ function lotoRemoveAssignment(i,j){const a=lotoEnsureAssignments(lotoEditorData(
 
 // Each activity/level owns its media keys. Copy legacy assets without deleting originals.
 function hourraIsolateAssets(data, images, audio, settings={}) {
-    for (const type of ['loto_directions','association','hourra_tense','image_mystere','hourra_memory','memory_cartes']) {
+    for (const type of ['loto_directions','association','hourra_tense','image_mystere','hourra_memory','memory_cartes','hourra_timeline','quiz_simple']) {
         for (const level of ['facile','difficile']) {
             const d=data[type]?.[level]; if(!d) continue;
             if(type==='association') associationNormalize(d);
@@ -4512,3 +4518,13 @@ function memoryBackSet(side,field,value){const d=hourraLevelData(hourraEditorTyp
 function memoryShapeSet(value){hourraLevelData(hourraEditorType,hourraEditorLevel).cardShape=value;}
 function memoryBackEditor(d){return `<h4>Forma e dorso delle carte</h4><label>Forma <select onchange="memoryShapeSet(this.value)">${[['square','Quadrate (1:1)'],['portrait','Verticali (3:4)'],['landscape','Orizzontali (4:3)']].map(([v,t])=>`<option value="${v}" ${memoryShape(d)===v?'selected':''}>${t}</option>`).join('')}</select></label><div class="memory-back-editor">${['left','right'].map((side,i)=>{const b=memoryBackData(d,side);return `<div><b>Dorso carte ${i+1}</b><select onchange="memoryBackSet('${side}','mode',this.value)">${[['default','Punto interrogativo'],['none','Nessun contenuto'],['text','Testo personalizzato'],['image','Immagine personalizzata']].map(([v,t])=>`<option value="${v}" ${b.mode===v?'selected':''}>${t}</option>`).join('')}</select>${b.mode==='text'?`<input type="text" value="${hourraEsc(b.text||'')}" oninput="memoryBackSet('${side}','text',this.value)">`:b.mode==='image'?hourraAssetEditor(b.imageKey,'Dorso'):''}</div>`;}).join('')}</div>`;}
 function memoryFit(stage){const grid=stage.querySelector('.hourra-memory-grid');if(!grid)return;const activity=grid.parentElement;const fit=()=>{if(!grid.isConnected)return;const n=grid.children.length;if(!n)return;const ratio={square:1,portrait:.75,landscape:4/3}[grid.dataset.memoryShape]||1;const w=Math.min(820,activity.clientWidth-8),h=Math.max(40,activity.clientHeight-42),gap=6;let best={size:0,cols:1};for(let cols=1;cols<=Math.min(n,12);cols++){const rows=Math.ceil(n/cols);const size=Math.min((w-gap*(cols-1))/cols,(h-gap*(rows-1))/rows*ratio);if(size>best.size)best={size,cols};}const cw=Math.max(1,Math.floor(best.size)),ch=Math.max(1,Math.floor(cw/ratio));grid.style.setProperty('--memory-w',cw+'px');grid.style.setProperty('--memory-h',ch+'px');grid.style.setProperty('--memory-cols',best.cols);grid.style.setProperty('--memory-rows',Math.ceil(n/best.cols));};fit();if(typeof ResizeObserver!=='undefined'){if(stage._memoryObserver)stage._memoryObserver.disconnect();stage._memoryObserver=new ResizeObserver(fit);stage._memoryObserver.observe(activity);}}
+
+function timelineMigrate(cfg){
+ const old=hourraData.hourra_timeline||{};const defaults=makeDefaultHourraData();
+ if(!hourraData.quiz_simple){const items=old.difficile?.items||defaults.quiz_simple.difficile.items;hourraData.quiz_simple={facile:{items:structuredClone(items)},difficile:{items:structuredClone(items)}};if(cfg?.levels?.difficile?.type==='hourra_timeline')cfg.levels.difficile.type='quiz_simple';}
+ if(!old.facile?.events)old.facile=defaults.hourra_timeline.facile;
+ if(!old.difficile?.events)old.difficile=structuredClone(old.facile);hourraData.hourra_timeline=old;
+}
+function timelineSize(v,f){return Math.max(12,Math.min(48,Number(v)||f));}
+function timelineStyle(d){return `--timeline-text:${timelineSize(d.tileSize,22)}px;--timeline-label:${timelineSize(d.labelSize,18)}px;--timeline-solution:${timelineSize(d.solutionSize,22)}px;--simple-question:${timelineSize(d.questionSize,24)}px;--simple-answer:${timelineSize(d.answerSize,22)}px;`;}
+function timelineEditor(d,type){const fields=type==='hourra_timeline'?[['tileSize','Testo tessere',22],['labelSize','Etichette temporali',18],['solutionSize','Testo soluzioni',22]]:[['questionSize','Testo domanda',24],['answerSize','Testo risposte',22],['solutionSize','Testo soluzioni',22],['instructionSize','Testo consegna',20]];return '<h4>Dimensioni del testo (px)</h4><div class="hourra-editor-item-grid">'+fields.map(([k,l,f])=>`<label class="hourra-editor-field"><span>${l}</span><input type="number" min="12" max="48" value="${timelineSize(d[k],f)}" onchange="hourraLevelData(hourraEditorType,hourraEditorLevel)['${k}']=timelineSize(this.value,${f});this.value=hourraLevelData(hourraEditorType,hourraEditorLevel)['${k}']"></label>`).join('')+'</div>';}
